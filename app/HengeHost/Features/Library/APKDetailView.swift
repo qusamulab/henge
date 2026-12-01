@@ -9,8 +9,23 @@ struct APKDetailView: View {
     @State private var preparationError: String?
 
     private var isCurrentRun: Bool { converter.apkURL == apk.url.resolvingSymlinksInPath().standardizedFileURL }
-    private var runnerBusy: Bool {
-        converter.state == .running || converter.state == .active || converter.state == .awaitingSurface
+
+    private var runButtonTitle: String {
+        if converter.requiresRestart && !converter.state.isBusy { return "Restart Required" }
+        if isCurrentRun && converter.state == .running { return "Running…" }
+        return "Convert & Run"
+    }
+
+    private var runExplanation: String {
+        if converter.state.isBusy {
+            return isCurrentRun
+                ? "This APK is running. Close the game screen or use Stop to end the session."
+                : "Another APK is running. Stop it before starting this one."
+        }
+        if converter.requiresRestart {
+            return "Close henge from the app switcher and open it again before running another APK."
+        }
+        return "Converts and signs the ARM64 native libraries, then loads them. NativeActivity apps open a game screen."
     }
 
     var body: some View {
@@ -31,7 +46,7 @@ struct APKDetailView: View {
             }
 
             Section {
-                if isCurrentRun && (converter.state == .active || converter.state == .awaitingSurface) {
+                if isCurrentRun && converter.state.canStop {
                     Button(role: .destructive) {
                         converter.stop()
                     } label: {
@@ -46,23 +61,18 @@ struct APKDetailView: View {
                     Button {
                         converter.run(apk: apk.url, display: true)
                     } label: {
-                        Label(converter.requiresRestart && !runnerBusy ? "Restart Required" : isCurrentRun && converter.state == .running ? "Running…" : "Convert & Run", systemImage: "play.fill")
+                        Label(runButtonTitle, systemImage: "play.fill")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
-                    .disabled(runnerBusy || converter.requiresRestart || metadata == nil || metadata?.executionIssue != nil
+                    .disabled(converter.state.isBusy || converter.requiresRestart || metadata == nil || metadata?.executionIssue != nil
                               || preparation == nil || preparation?.issues.isEmpty == false || preparationError != nil)
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
                 }
             } footer: {
-                Text(converter.requiresRestart && !runnerBusy
-                     ? "Close henge from the app switcher and open it again before running another APK."
-                     : runnerBusy
-                     ? (isCurrentRun ? "This APK is running. Close the game screen or use Stop to end the session."
-                        : "Another APK is running. Stop it before starting this one.")
-                     : "Converts and signs the ARM64 native libraries, then loads them. NativeActivity apps open a game screen.")
+                Text(runExplanation)
                     .frame(maxWidth: .infinity)
                     .multilineTextAlignment(.center)
                     .padding(.top, 4)
