@@ -1,0 +1,88 @@
+import Foundation
+
+/// Pixel dimensions and the layer supplied by GameScreen. Headless launches omit the surface.
+struct GuestSurface: @unchecked Sendable {
+    let layer: UnsafeMutableRawPointer
+    let width: Int32
+    let height: Int32
+}
+
+/// Everything needed to start the selected Activity, possibly after its window appears.
+enum GuestLaunch: Equatable, @unchecked Sendable {
+    case native(image: OpaquePointer, dataPath: String, apkPath: String)
+    case java(apkPath: String)
+
+    func start(on surface: GuestSurface? = nil) throws -> RunningGuest {
+        var error = [CChar](repeating: 0, count: 512)
+        switch self {
+        case let .native(image, dataPath, apkPath):
+            let activity = dataPath.withCString { data in
+                apkPath.withCString { apk in
+                    // Zero dimensions select the NativeActivity host's placeholder window.
+                    var options = henge_activity_opts(data_path: data, apk_path: apk, layer: surface?.layer,
+                                                      width: surface?.width ?? 0, height: surface?.height ?? 0)
+                    return henge_activity_start(image, &options, &error, error.count)
+                }
+            }
+            guard let activity else {
+                throw StartError(message: "henge_activity_start: \(String(cString: error))")
+            }
+            return .native(activity)
+
+        case let .java(apkPath):
+            let host = apkPath.withCString { apk in
+                var options = vm_host_opts()
+                options.apk_path = apk
+                options.layer = surface?.layer
+                options.width = surface?.width ?? 640
+                options.height = surface?.height ?? 480
+                options.log = { priority, tag, message, _ in henge_log_message(priority, tag, message) }
+                return vm_host_start(&options, &error, error.count)
+            }
+            guard let host else {
+                throw StartError(message: "vm_host_start: \(String(cString: error))")
+            }
+            return .java(host)
+        }
+    }
+
+    private struct StartError: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
+    }
+}
+
+/// The handle and its host API stay paired for the entire Activity lifecycle.
+enum RunningGuest: Equatable, @unchecked Sendable {
+    case native(OpaquePointer)
+    case java(OpaquePointer)
+
+    func startMessage(on surface: GuestSurface? = nil) -> String {
+        let dimensions = surface.map { "\($0.width)x\($0.height) surface" }
+        switch self {
+        case .native: return "henge_activity_start (\(dimensions ?? "ANativeActivity_onCreate returned, android_main is running"))"
+        case .java: return "vm_host_start (\(dimensions ?? "launcher Activity is running"))"
+        }
+    }
+
+    func resize(width: Int32, height: Int32) {
+        switch self {
+        case .native(let activity): henge_activity_resize(activity, width, height)
+        case .java(let host): vm_host_resize(host, width, height)
+        }
+    }
+
+    func touch(_ phase: henge_touch_phase, id: Int32, x: Float, y: Float) {
+        switch self {
+        case .native(let activity): henge_activity_touch(activity, phase, id, x, y)
+        case .java(let host): vm_host_touch(host, Int32(phase.rawValue), id, x, y)
+        }
+    }
+
+    func stop() {
+        switch self {
+        case .native(let activity): henge_activity_stop(activity)
+        case .java(let host): vm_host_stop(host)
+        }
+    }
+}
