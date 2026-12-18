@@ -1,50 +1,10 @@
-/* Class loading, linking and initialization, method lookup, interning, the native registry and
- * VM creation. */
-#include "vm.h"
+/* DEX class loading, linking, member lookup and initialization. */
+#include "descriptors.h"
+#include "dex_read.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-static VM *g_vm; /* one VM per process */
-
-/* ---- interning ---- */
-
-static uint32_t hash_str(const char *s)
-{
-    uint32_t h = 2166136261u;
-    for (; *s; s++) h = (h ^ (unsigned char)*s) * 16777619u;
-    return h;
-}
-
-const char *vm_intern(VM *vm, const char *s)
-{
-    if (vm->ninterned * 2 >= vm->cap_interned) {
-        size_t cap = vm->cap_interned ? vm->cap_interned * 2 : 4096;
-        char **n = calloc(cap, sizeof *n);
-        for (size_t i = 0; i < vm->cap_interned; i++) {
-            if (!vm->interned[i]) continue;
-            size_t k = hash_str(vm->interned[i]) & (cap - 1);
-            while (n[k]) k = (k + 1) & (cap - 1);
-            n[k] = vm->interned[i];
-        }
-        free(vm->interned);
-        vm->interned = n;
-        vm->cap_interned = cap;
-    }
-    size_t k = hash_str(s) & (vm->cap_interned - 1);
-    while (vm->interned[k]) {
-        if (strcmp(vm->interned[k], s) == 0)
-            return vm->interned[k];
-        k = (k + 1) & (vm->cap_interned - 1);
-    }
-    vm->interned[k] = strdup(s);
-    vm->ninterned++;
-    return vm->interned[k];
-}
-
-static uint32_t rd32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
-static uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
 
 /* ---- the class index: descriptor -> (dex, class_def, loaded class) ---- */
 
@@ -54,36 +14,36 @@ struct class_entry {
     const uint8_t *def;
     Class *cls;
 };
-static struct { struct class_entry *e; size_t n, cap; } g_index;
 
 /* The returned pointer is only valid until the next index_find that creates an entry. */
-static struct class_entry *index_find(const char *name, int create)
+static struct class_entry *index_find(VM *vm, const char *name, int create)
 {
-    if (create && g_index.n * 2 >= g_index.cap) {
-        size_t cap = g_index.cap ? g_index.cap * 2 : 2048;
+    struct class_index *index = &vm->class_index;
+    if (create && index->count * 2 >= index->capacity) {
+        size_t cap = index->capacity ? index->capacity * 2 : 2048;
         struct class_entry *n = calloc(cap, sizeof *n);
-        for (size_t i = 0; i < g_index.cap; i++) {
-            if (!g_index.e[i].name) continue;
-            size_t k = hash_str(g_index.e[i].name) & (cap - 1);
+        for (size_t i = 0; i < index->capacity; i++) {
+            if (!index->entries[i].name) continue;
+            size_t k = vm_hash_str(index->entries[i].name) & (cap - 1);
             while (n[k].name) k = (k + 1) & (cap - 1);
-            n[k] = g_index.e[i];
+            n[k] = index->entries[i];
         }
-        free(g_index.e);
-        g_index.e = n;
-        g_index.cap = cap;
+        free(index->entries);
+        index->entries = n;
+        index->capacity = cap;
     }
-    if (!g_index.cap)
+    if (!index->capacity)
         return NULL;
-    size_t k = hash_str(name) & (g_index.cap - 1);
-    while (g_index.e[k].name) {
-        if (strcmp(g_index.e[k].name, name) == 0)
-            return &g_index.e[k];
-        k = (k + 1) & (g_index.cap - 1);
+    size_t k = vm_hash_str(name) & (index->capacity - 1);
+    while (index->entries[k].name) {
+        if (strcmp(index->entries[k].name, name) == 0)
+            return &index->entries[k];
+        k = (k + 1) & (index->capacity - 1);
     }
     if (!create)
         return NULL;
-    g_index.n++;
-    return &g_index.e[k];
+    index->count++;
+    return &index->entries[k];
 }
 
 int vm_add_dex(VM *vm, const uint8_t *data, size_t size, char *err, size_t errlen)
@@ -109,7 +69,7 @@ int vm_add_dex(VM *vm, const uint8_t *data, size_t size, char *err, size_t errle
     for (uint32_t i = 0; i < dex->nclasses; i++) {
         const uint8_t *def = dex->class_defs + i * 32;
         const char *name = vm_intern(vm, dex_type(dex, rd32(def)));
-        struct class_entry *e = index_find(name, 1);
+        struct class_entry *e = index_find(vm, name, 1);
         if (!e->name) { /* the first definition wins, as on a classpath */
             e->name = name;
             e->dex = dex;
@@ -117,116 +77,6 @@ int vm_add_dex(VM *vm, const uint8_t *data, size_t size, char *err, size_t errle
         }
     }
     return 0;
-}
-
-/* java.* (and the other platform packages henge provides itself) live under henge/rt/ in the core dex. */
-static const char *remap(VM *vm, const char *desc)
-{
-    static const char *const prefixes[] = {"Ldalvik/", "Llibcore/", "Lsun/"}; /* none of these exist in the core: kept as a hook */
-    for (size_t i = 0; i < sizeof prefixes / sizeof prefixes[0]; i++) {
-        if (strncmp(desc, prefixes[i], strlen(prefixes[i])) == 0) {
-            char buf[512];
-            snprintf(buf, sizeof buf, "Lhenge/rt/%s", desc + 1); /* unused: no such classes */
-            return vm_intern(vm, buf);
-        }
-    }
-    return vm_intern(vm, desc);
-}
-
-/* ---- signatures ---- */
-
-/* Rewrites every java.* type in a method signature ("name(params)ret") to its henge/rt/ name, so a
- * signature compares equal however the class that declares it spells its types. */
-static const char *canon_sig(VM *vm, const char *raw)
-{
-    char out[1536];
-    size_t k = 0;
-    const char *p = strchr(raw, '(');
-    if (!p) return vm_intern(vm, raw);
-    memcpy(out, raw, (size_t)(p - raw));
-    k = (size_t)(p - raw);
-    while (*p && k < sizeof out - 520) {
-        if (*p == 'L') {
-            const char *e = strchr(p, ';');
-            if (!e) break;
-            char one[512];
-            size_t n = (size_t)(e - p) + 1;
-            if (n >= sizeof one) n = sizeof one - 1;
-            memcpy(one, p, n);
-            one[n] = 0;
-            const char *r = remap(vm, one);
-            size_t rl = strlen(r);
-            memcpy(out + k, r, rl);
-            k += rl;
-            p = e + 1;
-        } else {
-            out[k++] = *p++;
-        }
-    }
-    out[k] = 0;
-    return vm_intern(vm, out);
-}
-
-static const char *build_sig(VM *vm, Dex *dex, const char *name, uint32_t proto_idx)
-{
-    const uint8_t *proto = dex->proto_ids + proto_idx * 12;
-    char buf[1024];
-    int n = snprintf(buf, sizeof buf, "%s(", name);
-    uint32_t params_off = rd32(proto + 8);
-    if (params_off) {
-        const uint8_t *tl = dex->data + params_off;
-        uint32_t cnt = rd32(tl);
-        for (uint32_t i = 0; i < cnt; i++)
-            n += snprintf(buf + n, sizeof buf - (size_t)n, "%s", dex_type(dex, rd16(tl + 4 + i * 2)));
-    }
-    snprintf(buf + n, sizeof buf - (size_t)n, ")%s", dex_type(dex, rd32(proto + 4)));
-    return canon_sig(vm, buf);
-}
-
-uint16_t vm_sig_arg_words(const char *sig, int is_static)
-{
-    uint16_t w = is_static ? 0 : 1;
-    const char *p = strchr(sig, '(') + 1;
-    while (*p != ')') {
-        if (*p == 'J' || *p == 'D') { w += 2; p++; }
-        else if (*p == 'L') { w++; p = strchr(p, ';') + 1; }
-        else if (*p == '[') { w++; while (*p == '[') p++; if (*p == 'L') p = strchr(p, ';') + 1; else p++; }
-        else { w++; p++; }
-    }
-    return w;
-}
-
-/* ---- native registry ---- */
-
-struct native_entry { char *key; NativeFn fn; };
-struct natives { struct native_entry *e; size_t n, cap; };
-
-void vm_register_native(VM *vm, const char *cls, const char *name, const char *proto, NativeFn fn)
-{
-    struct natives *nt = vm->natives;
-    if (!nt) nt = vm->natives = calloc(1, sizeof *nt);
-    char key[512];
-    char raw[512];
-    snprintf(raw, sizeof raw, "%s%s", name, proto);
-    snprintf(key, sizeof key, "%s.%s", remap(vm, cls), canon_sig(vm, raw));
-    if (nt->n == nt->cap) {
-        nt->cap = nt->cap ? nt->cap * 2 : 512;
-        nt->e = realloc(nt->e, nt->cap * sizeof *nt->e);
-    }
-    nt->e[nt->n].key = strdup(key);
-    nt->e[nt->n].fn = fn;
-    nt->n++;
-}
-
-static NativeFn find_native(VM *vm, const char *cls, const char *sig)
-{
-    struct natives *nt = vm->natives;
-    if (!nt) return NULL;
-    char key[512];
-    snprintf(key, sizeof key, "%s.%s", cls, sig);
-    for (size_t i = 0; i < nt->n; i++)
-        if (strcmp(nt->e[i].key, key) == 0) return nt->e[i].fn;
-    return NULL;
 }
 
 /* ---- class lookup ---- */
@@ -237,16 +87,16 @@ static void add_class(VM *vm, Class *c)
         vm->cap_classes = vm->cap_classes ? vm->cap_classes * 2 : 256;
         vm->classes = realloc(vm->classes, vm->cap_classes * sizeof *vm->classes);
     }
+    c->vm = vm;
     vm->classes[vm->nclasses++] = c;
 }
 
 static Class *load_class(VM *vm, const char *name, Dex *dex, const uint8_t *def);
 
-/* descriptor is canonical (java.* already remapped inside). */
 Class *vm_array_class(VM *vm, const char *descriptor)
 {
-    descriptor = vm_intern(vm, descriptor);
-    struct class_entry *e = index_find(descriptor, 0);
+    descriptor = vm_class_name(vm, descriptor);
+    struct class_entry *e = index_find(vm, descriptor, 0);
     if (e && e->cls)
         return e->cls;
     Class *component = NULL;
@@ -263,7 +113,7 @@ Class *vm_array_class(VM *vm, const char *descriptor)
         c->vtable = c->super->vtable;
         c->nvtable = c->super->nvtable;
     }
-    e = index_find(descriptor, 1);
+    e = index_find(vm, descriptor, 1);
     e->name = descriptor;
     e->cls = c;
     add_class(vm, c);
@@ -272,19 +122,10 @@ Class *vm_array_class(VM *vm, const char *descriptor)
 
 Class *vm_find_class(VM *vm, const char *descriptor)
 {
-    if (descriptor[0] == '[') {
-        const char *p = descriptor;
-        while (*p == '[') p++;
-        if (*p != 'L')
-            return vm_array_class(vm, descriptor);
-        char buf[512];
-        size_t dims = (size_t)(p - descriptor);
-        memcpy(buf, descriptor, dims);
-        snprintf(buf + dims, sizeof buf - dims, "%s", remap(vm, p));
-        return vm_array_class(vm, buf);
-    }
-    const char *name = remap(vm, descriptor);
-    struct class_entry *e = index_find(name, 0);
+    if (descriptor[0] == '[')
+        return vm_array_class(vm, descriptor);
+    const char *name = vm_class_name(vm, descriptor);
+    struct class_entry *e = index_find(vm, name, 0);
     if (!e)
         return NULL;
     if (e->cls)
@@ -341,9 +182,7 @@ static Method *find_in_hierarchy(Class *c, const char *sig)
 
 Method *vm_find_method(Class *cls, const char *name, const char *proto)
 {
-    char buf[512];
-    snprintf(buf, sizeof buf, "%s%s", name, proto);
-    return find_in_hierarchy(cls, canon_sig(g_vm, buf));
+    return find_in_hierarchy(cls, vm_signature(cls->vm, name, proto));
 }
 
 /* Resolves the method a method_id names (declared in, or inherited by, the named class). */
@@ -356,11 +195,7 @@ Method *vm_resolve_method_slow(Thread *t, Dex *dex, uint32_t method_idx)
     Class *c = vm_resolve_type(t, dex, rd16(mid));
     if (!c)
         return NULL;
-    const char *sig = dex->msigs[method_idx];
-    if (!sig) {
-        sig = build_sig(t->vm, dex, dex_string(dex, rd32(mid + 4)), rd16(mid + 2));
-        dex->msigs[method_idx] = sig;
-    }
+    const char *sig = vm_dex_signature(t->vm, dex, method_idx);
     m = find_in_hierarchy(c, sig);
     if (!m) m = find_loose(c, sig);
     if (!m && c->array_kind) /* methods on arrays (clone, getClass, ...) come from Object */
@@ -373,17 +208,6 @@ Method *vm_resolve_method_slow(Thread *t, Dex *dex, uint32_t method_idx)
     }
     dex->res_methods[method_idx] = m;
     return m;
-}
-
-const char *vm_method_sig(Thread *t, Dex *dex, uint32_t method_idx)
-{
-    const char *sig = dex->msigs[method_idx];
-    if (!sig) {
-        const uint8_t *mid = dex->method_ids + method_idx * 8;
-        sig = build_sig(t->vm, dex, dex_string(dex, rd32(mid + 4)), rd16(mid + 2));
-        dex->msigs[method_idx] = sig;
-    }
-    return sig;
 }
 
 /* Field resolution: declared in the named class or inherited. */
@@ -426,31 +250,28 @@ uint32_t vm_field_offset(Class *c, const char *name)
 
 /* ---- virtual dispatch ---- */
 
-#define MCACHE 8192
-static struct { Class *c; const char *sig; Method *m; } g_mcache[MCACHE];
-
 Method *vm_lookup_virtual(Class *cls, const char *sig)
 {
-    size_t slot = (((uintptr_t)cls >> 4) ^ ((uintptr_t)sig >> 3)) & (MCACHE - 1);
-    if (g_mcache[slot].c == cls && g_mcache[slot].sig == sig)
-        return g_mcache[slot].m;
+    size_t slot = (((uintptr_t)cls >> 4) ^ ((uintptr_t)sig >> 3)) & (VM_METHOD_CACHE_SIZE - 1);
+    struct method_cache_entry *cached = &cls->vm->method_cache[slot];
+    if (cached->cls == cls && cached->sig == sig)
+        return cached->method;
     Method *found = NULL;
     for (uint16_t i = 0; i < cls->nvtable; i++)
         if (cls->vtable[i]->sig == sig) { found = cls->vtable[i]; break; }
-    g_mcache[slot].c = cls;
-    g_mcache[slot].sig = sig;
-    g_mcache[slot].m = found;
+    cached->cls = cls;
+    cached->sig = sig;
+    cached->method = found;
     return found;
 }
 
 int vm_instance_of(Class *k, Class *target)
 {
-    if (k == target || target == g_vm->cls_object)
+    if (k == target || target == k->vm->cls_object)
         return 1;
     if (k->array_kind) {
         if (!target->array_kind)
-            return strcmp(target->name, "Ljava/lang/Cloneable;") == 0 || strcmp(target->name, "Ljava/io/Serializable;") == 0 ||
-                   0;
+            return strcmp(target->name, "Ljava/lang/Cloneable;") == 0 || strcmp(target->name, "Ljava/io/Serializable;") == 0;
         if (k->array_kind != target->array_kind)
             return 0;
         if (!k->component || !target->component)
@@ -519,7 +340,7 @@ static Class *load_class(VM *vm, const char *name, Dex *dex, const uint8_t *def)
     c->class_def = def;
     c->access = rd32(def + 4);
     uint32_t super_idx = rd32(def + 8);
-    if (super_idx != 0xffffffffu && remap(vm, dex_type(dex, super_idx)) != name) {
+    if (super_idx != 0xffffffffu && vm_class_name(vm, dex_type(dex, super_idx)) != name) {
         c->super = vm_find_class(vm, dex_type(dex, super_idx));
         if (!c->super) {
             fprintf(stderr, "henge-vm: %s: missing superclass %s\n", name, dex_type(dex, super_idx));
@@ -609,7 +430,7 @@ static Class *load_class(VM *vm, const char *name, Dex *dex, const uint8_t *def)
         m->cls = c;
         m->dex = dex;
         m->name = dex_string(dex, rd32(mid + 4));
-        m->sig = dex->msigs[idx] ? dex->msigs[idx] : (dex->msigs[idx] = build_sig(vm, dex, m->name, rd16(mid + 2)));
+        m->sig = vm_dex_signature(vm, dex, idx);
         m->shorty = dex_string(dex, rd32(dex->proto_ids + rd16(mid + 2) * 12));
         m->access = access;
         m->arg_words = vm_sig_arg_words(m->sig, (access & ACC_STATIC) != 0);
@@ -625,12 +446,12 @@ static Class *load_class(VM *vm, const char *name, Dex *dex, const uint8_t *def)
                 m->tries_data = code + 16 + (size_t)m->insns_size * 2 + ((m->insns_size & 1) ? 2 : 0);
         }
         if ((access & ACC_NATIVE) || (access & ACC_CONSTRUCTOR))
-            m->native = find_native(vm, name, m->sig);
+            m->native = vm_find_native(vm, name, m->sig);
     }
     build_vtable(c);
     c->state = 1;
 
-    struct class_entry *e = index_find(name, 1);
+    struct class_entry *e = index_find(vm, name, 1);
     e->cls = c;
     add_class(vm, c);
     return c;
@@ -728,215 +549,17 @@ Ref vm_class_object(Thread *t, Class *c)
 
 /* ---- primitive classes (int.class, void.class, ...) ---- */
 
-static Class *prims[128];
-
 Class *vm_primitive_class(VM *vm, char desc)
 {
-    if (prims[(int)desc])
-        return prims[(int)desc];
+    if ((unsigned char)desc >= 128) return NULL;
+    if (vm->primitives[(unsigned char)desc])
+        return vm->primitives[(unsigned char)desc];
     Class *c = calloc(1, sizeof *c);
     char name[2] = {desc, 0};
     c->name = vm_intern(vm, name);
     c->access = ACC_PUBLIC | ACC_FINAL | ACC_ABSTRACT;
     c->state = 3;
-    prims[(int)desc] = c;
+    vm->primitives[(unsigned char)desc] = c;
     add_class(vm, c);
     return c;
-}
-
-/* ---- exceptions ---- */
-
-void vm_throw(Thread *t, const char *desc, const char *msg)
-{
-    VM *vm = t->vm;
-    Class *c = vm_find_class(vm, desc);
-    if (!c) {
-        fprintf(stderr, "henge-vm: missing exception class %s (%s)\n", desc, msg ? msg : "");
-        c = vm_find_class(vm, "Ljava/lang/RuntimeException;");
-        if (!c)
-            abort();
-    }
-    if (vm_init_class(t, c) != 0)
-        return;
-    Ref o = vm_new_object(t, c);
-    vm_pin(vm, o); /* survives the constructor call below */
-    Method *ctor = vm_find_method(c, "<init>", "(Ljava/lang/String;)V");
-    if (ctor && msg) {
-        uint32_t args[2] = {o, vm_new_string_utf8(t, msg)};
-        vm_invoke(t, ctor, args);
-    } else if ((ctor = vm_find_method(c, "<init>", "()V"))) {
-        uint32_t args[1] = {o};
-        vm_invoke(t, ctor, args);
-    }
-    vm->npins--; /* unpin */
-    if (!t->exception) /* else the constructor's own exception wins */
-        t->exception = o;
-}
-
-/* ---- VM ---- */
-
-Thread *vm_main_thread(VM *vm) { return vm->main_thread; }
-
-static Thread *new_thread(VM *vm)
-{
-    Thread *t = calloc(1, sizeof *t);
-    t->vm = vm;
-    t->stack = malloc((size_t)VM_STACK_WORDS * 4);
-    t->sp = t->stack;
-    t->stack_end = t->stack + VM_STACK_WORDS;
-    t->pthread = pthread_self();
-    t->next = vm->threads;
-    vm->threads = t;
-    return t;
-}
-
-Thread *vm_attach_thread(VM *vm)
-{
-    for (Thread *t = vm->threads; t; t = t->next)
-        if (!t->jni_detached && pthread_equal(t->pthread, pthread_self())) return t;
-    return new_thread(vm);
-}
-
-void vm_enter(Thread *t) { if (!t->lock_depth++) pthread_mutex_lock(&t->vm->lock); }
-void vm_leave(Thread *t) { if (!--t->lock_depth) pthread_mutex_unlock(&t->vm->lock); }
-unsigned vm_suspend(Thread *t)
-{
-    unsigned depth = t->lock_depth;
-    t->lock_depth = 0;
-    if (depth) pthread_mutex_unlock(&t->vm->lock);
-    return depth;
-}
-void vm_resume(Thread *t, unsigned depth)
-{
-    if (depth) pthread_mutex_lock(&t->vm->lock);
-    t->lock_depth = depth;
-}
-
-VM *vm_create(void)
-{
-    if (g_vm && vm_jni_has_libraries(g_vm)) return NULL;
-    VM *vm = calloc(1, sizeof *vm);
-    if (!vm)
-        return NULL;
-    g_vm = vm;
-    pthread_mutexattr_t attr;
-    pthread_mutexattr_init(&attr);
-    pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
-    pthread_mutex_init(&vm->lock, &attr);
-    pthread_mutexattr_destroy(&attr);
-    vm->gc_threshold = 16u << 20;
-    vm->sig_to_string = vm_intern(vm, "toString()Ljava/lang/String;");
-    vm->main_thread = new_thread(vm);
-    vm_register_core_natives(vm);
-    vm_register_android_natives(vm);
-    size_t size;
-    const uint8_t *core = vm_core_dex(&size);
-    char err[256];
-    if (vm_add_dex(vm, core, size, err, sizeof err) != 0) {
-        fprintf(stderr, "henge-vm: core dex: %s\n", err);
-        vm_destroy(vm);
-        return NULL;
-    }
-    size_t asize;
-    const uint8_t *adex = vm_android_dex(&asize);
-    if (adex && vm_add_dex(vm, adex, asize, err, sizeof err) != 0) {
-        fprintf(stderr, "henge-vm: android dex: %s\n", err);
-        vm_destroy(vm);
-        return NULL;
-    }
-    vm->cls_object = vm_find_class(vm, "Ljava/lang/Object;");
-    vm->cls_string = vm_find_class(vm, "Ljava/lang/String;");
-    vm->cls_class = vm_find_class(vm, "Ljava/lang/Class;");
-    vm->cls_throwable = vm_find_class(vm, "Ljava/lang/Throwable;");
-    if (!vm->cls_object || !vm->cls_string || !vm->cls_class) {
-        fprintf(stderr, "henge-vm: core classes are missing\n");
-        vm_destroy(vm);
-        return NULL;
-    }
-    if (vm_jni_init(vm) != 0) { vm_destroy(vm); return NULL; }
-    return vm;
-}
-
-static uint64_t call_static_locked(Thread *t, const char *cls, const char *name, const char *proto, uint32_t *args)
-{
-    Class *c = vm_find_class(t->vm, cls);
-    if (!c) {
-        vm_throw(t, "Ljava/lang/NoClassDefFoundError;", cls);
-        return 0;
-    }
-    if (vm_init_class(t, c) != 0)
-        return 0;
-    Method *m = vm_find_method(c, name, proto);
-    if (!m) {
-        vm_throw(t, "Ljava/lang/NoSuchMethodError;", name);
-        return 0;
-    }
-    return vm_invoke(t, m, args);
-}
-
-uint64_t vm_call_static(Thread *t, const char *cls, const char *name, const char *proto, uint32_t *args)
-{
-    vm_enter(t);
-    uint64_t result = call_static_locked(t, cls, name, proto, args);
-    vm_leave(t);
-    return result;
-}
-
-/* Release everything owned by the VM. DEX input buffers remain owned by the caller. */
-void vm_destroy(VM *vm)
-{
-    if (!vm)
-        return;
-    /* Native libraries may retain JavaVM even after every worker detaches. Keep this VM
-     * until process exit; the app permits only one guest per process. */
-    if (vm_jni_has_libraries(vm)) return;
-    vm_jni_destroy(vm);
-    for (uint32_t r = 1; r < vm->table_size; r++)
-        if (((uintptr_t)vm->table[r] & 1) == 0)
-            free(vm->table[r]);
-    free(vm->table);
-    for (Thread *t = vm->threads; t;) {
-        Thread *n = t->next;
-        free(t->stack);
-        free(t);
-        t = n;
-    }
-    for (size_t i = 0; i < vm->nclasses; i++) {
-        Class *c = vm->classes[i];
-        /* Array classes borrow Object's vtable. Ordinary classes own theirs. */
-        if (!c->array_kind)
-            free(c->vtable);
-        free(c->interfaces);
-        free(c->fields);
-        free(c->methods);
-        free(c->statics);
-        free(c->ref_offsets);
-        free(c);
-    }
-    free(vm->classes);
-    for (size_t i = 0; i < vm->ndex; i++) {
-        dex_close(vm->dexes[i]);
-        free(vm->dexes[i]);
-    }
-    free(vm->dexes);
-    for (size_t i = 0; i < vm->cap_interned; i++)
-        free(vm->interned[i]);
-    free(vm->interned);
-    struct natives *nt = vm->natives;
-    if (nt) {
-        for (size_t i = 0; i < nt->n; i++)
-            free(nt->e[i].key);
-        free(nt->e);
-        free(nt);
-    }
-    free(vm->pins);
-    free(vm->string_pool);
-    free(g_index.e);
-    memset(&g_index, 0, sizeof g_index);
-    memset(g_mcache, 0, sizeof g_mcache);
-    memset(prims, 0, sizeof prims);
-    g_vm = NULL;
-    free(vm->string_index);
-    pthread_mutex_destroy(&vm->lock);
-    free(vm);
 }

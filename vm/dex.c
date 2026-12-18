@@ -1,15 +1,11 @@
 /* DEX file access. Input is untrusted-ish (the app's own APK) but still bounds-checked at the
  * table level; the interpreter trusts verified-looking bytecode. */
 #include "vm.h"
+#include "dex_read.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-static uint32_t rd32(const uint8_t *p)
-{
-    return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
-}
 
 uint32_t dex_uleb(const uint8_t **pp)
 {

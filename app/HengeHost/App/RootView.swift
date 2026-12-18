@@ -19,6 +19,7 @@ struct RootView: View {
                 .tabItem { Label("Diagnostics", systemImage: "stethoscope") }
                 .tag(Tab.diagnostics)
         }
+        .tint(Color("Vermilion"))
         .fullScreenCover(isPresented: Binding(get: { converter.presenting }, set: { if !$0 { converter.stop() } })) {
             GameScreen(runner: converter)
         }

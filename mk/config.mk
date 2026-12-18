@@ -5,7 +5,8 @@ CFLAGS  ?= -O2
 CPPFLAGS += -Iinclude
 HENGE_CFLAGS := -std=c11 -Wall -Wextra
 # Compiler-generated dependencies follow the headers each translation unit actually uses.
-COMPILE.c = $(CC) $(CPPFLAGS) $(HENGE_CFLAGS) $(CFLAGS) -MMD -MP -MF $@.d -MT $@
+DEPFLAGS = -MMD -MP -MF $@.d -MT $@
+COMPILE.c = $(CC) $(CPPFLAGS) $(HENGE_CFLAGS) $(CFLAGS) $(DEPFLAGS)
 
 NDK_ROOT  ?= /opt/homebrew/share/android-ndk
 NDK_CC    ?= $(NDK_ROOT)/toolchains/llvm/prebuilt/darwin-x86_64/bin/clang

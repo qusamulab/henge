@@ -41,7 +41,7 @@ struct henge_apk_manifest {
     int has_code;            /* <application android:hasCode>, default 1 */
     int native_activity;     /* 1 if an <activity> is android.app.NativeActivity */
     char lib_name[256];      /* its android.app.lib_name meta-data; "main" if absent */
-    char label[256];         /* <application android:label> if a literal string, else empty */
+    char label[256];         /* literal or default string resource for android:label, else empty */
     char launcher_activity[256]; /* class of the MAIN / LAUNCHER <activity>, fully qualified; empty if none */
 };
 

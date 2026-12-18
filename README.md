@@ -49,15 +49,20 @@ xcrun devicectl device process launch --device <UDID> --console <bundle id> -- -
 ```
 
 <p>
-  <img src="docs/images/screenshots/library-empty.png" width="200" alt="Library (empty)">
-  <img src="docs/images/screenshots/library.png" width="200" alt="Library">
-  <img src="docs/images/screenshots/diagnostics.png" width="200" alt="Diagnostics">
-  <img src="docs/images/screenshots/diagnostics-dark.png" width="200" alt="Diagnostics (dark)">
+  <img src="docs/images/screenshots/library-empty.png" width="170" alt="Library (empty)">
+  <img src="docs/images/screenshots/library.png" width="170" alt="Library">
+  <img src="docs/images/screenshots/compatibility.png" width="170" alt="APK details and compatibility report">
+  <img src="docs/images/screenshots/diagnostics.png" width="170" alt="Diagnostics">
+  <img src="docs/images/screenshots/diagnostics-dark.png" width="170" alt="Diagnostics (dark)">
 </p>
 
-The host app's **Library** supports filename search and sorting by import date, name or size (the selected order is remembered). Imports run in the background, validate the archive and binary manifest before adding it, and preserve existing files when names collide. A failed batch reports all failed files together while keeping successful imports.
+In **Library**, search by app name, package or filename. Sort by import date, name or size. Swipe right on a row or tap the star in its details to mark a favorite, then select **Favorites** to filter the list. Favorites belong to individual imports and survive restarts. Removing an APK leaves saved app data intact.
 
-Open an APK to inspect its package, version, SDK requirements, native architectures and ARM64 libraries before **Convert & Run**. Missing ARM64 libraries or a missing NativeActivity entry library are explained before execution; these checks do not guarantee runtime compatibility. Java/Kotlin launchers use henge-vm and JNI. The detail screen also lists unresolved native symbols and load blockers. Execution logs belong to the APK that produced them and can be shared from its detail screen. **Diagnostics** runs the M1 self-test and shows whether a debugger is attached.
+Importing a batch shows the current file and progress. The app validates the archive and binary manifest, preserves existing files on name collisions, and reports all failures together. App names come from literal labels or default string resources in `resources.arsc` (up to 32 MiB, including local aliases). Unsupported or missing labels fall back to the filename.
+
+Open **APK Details** to review the version, SDK requirements, architectures and launch checks. **Share Compatibility Report** exports text with metadata, missing libraries, and unresolved symbols grouped by library. The report omits local conversion errors, signing information, crash records and execution logs. Static checks cannot guarantee that an app will run. Java and Kotlin launchers use henge-vm and JNI. Execution logs are available separately on the APK that produced them.
+
+In **Diagnostics**, tap **Run Self-Test** to check loading, symbol lookup and native calls with the bundled sample. You can copy or share the log when the test finishes.
 
 The host allows **one guest per process**. After Stop, a load failure, or the native Diagnostics test, close henge from the app switcher and reopen it before the next run. Native code, JNI VM contexts and guest threads can remain alive until process exit; signing keys are not isolated from the guest.
 
@@ -82,7 +87,7 @@ Requirements: macOS on Apple Silicon, Xcode, Android NDK r27+ (`NDK_ROOT`, defau
 ```sh
 make help      # list targets and variables
 make test      # run converter, runtime, APK and Java / Kotlin VM tests on macOS
-make test-library # APK inspection, validated imports, batch errors, search and sorting
+make test-library # APK inspection, imports, search, favorites and compatibility reports
 make app       # xcodegen + build the host app for the iOS Simulator (SIM="iPhone 17")
 make app-run   # boot SIM, install, launch; fails unless the app logs "PASS: m1 (0 failures)"
 ```
@@ -112,11 +117,11 @@ DEX rebuild scripts share the same `ANDROID_HOME` default as Make and stop on co
 | `include/henge/` | Public headers: `henge.h` (converter/runtime contract), `vm_host.h` (Java Activity host), `jni.h` (JNI ABI), `elf64.h` (ELF64 definitions) |
 | `convert/` | ELF → Mach-O converter library (C, no dependencies): ELF validation, instruction scan, Mach-O writer, manifest, ad-hoc signer |
 | `convert/main.c` | `henge-convert` CLI (not part of the library) |
-| `apk/` | APK reader library: `apk.c` owns archive lifetime and indexed name lookup, `zip.c` parses / extracts ZIP entries, `axml.c` reads the manifest; `main.c` is the `henge-apk` CLI |
-| `runtime/` | Mini linker (image discovery, relocations, symbol lookup) and bionic shim |
+| `apk/` | APK reader and CLI. `apk.c` and `zip.c` handle archive access, `axml.c` reads manifests, and `resources.c` and `string_pool.c` resolve app names |
+| `runtime/` | Process, thread and syscall support. `linker/` handles images and relocations, `android/` provides NDK services, `shim/` contains bionic adapters and `generated/` holds generated libc and GLES wrappers |
 | `app/` | iOS host app (SwiftUI), generated by XcodeGen from `project.yml` |
-| `app/HengeHost/` | `App/` (entry, tabs), `Features/{Library,Diagnostics,Signing}/`, `Core/` (convert + run, M1 runner, signing store, bridging header), `Platform/` (EGL on EAGL, AAudio on AudioUnit), `Shared/` |
-| `vm/` | henge-vm: Dalvik bytecode interpreter (C); `heap.c` handles allocation / GC, `strings.c` handles encoding / interning. `core/` and `android/` provide the Java / Android classes (prebuilt `.dex`, rebuilt by their `build.sh`); `tests/` contains Java / Kotlin test code |
+| `app/HengeHost/` | `App/` (entry, tabs), `Features/{Library,Diagnostics,Signing}/`, `Features/Library/Data/` (catalog and storage), `Core/APK/` (metadata, preparation and compatibility), `Core/Launch/` (guest execution), `Platform/` (EGL on EAGL, AAudio on AudioUnit), `Shared/` |
+| `vm/` | Dalvik interpreter. `lifecycle.c` owns the VM and threads, `class.c` handles loading and dispatch, `descriptors.c` interns signatures and registers methods, and `natives/` implements built-in methods. `core/` and `android/` contain class libraries and their DEX build scripts. `tests/` contains Java and Kotlin test code |
 | `samples/` | Test `.so` sources built with the NDK (`lib*/`), sample APK manifests (`apk*/`), `kcatch/` Kotlin sample game for henge-vm |
 | `tests/` | Converter / runtime integration, APK parsing / indexed lookup, VM execution / lifecycle tests |
 | `mk/` | Build configuration, library sources, samples, tests and iOS app targets |
@@ -149,4 +154,4 @@ If you find henge being used for abuse, or believe something here infringes your
 
 ## Credits
 
-- The Android robot in [docs/images/hero.png](docs/images/hero.png) is reproduced or modified from work created and shared by Google and used according to terms described in the [Creative Commons 3.0 Attribution License](https://creativecommons.org/licenses/by/3.0/).
+- The Android robot in [the hero artwork](docs/images/hero.png) and [the Library illustration](app/HengeHost/Assets.xcassets/LibraryArt.imageset/library.jpg) is reproduced or modified from work created and shared by Google and used according to terms described in the [Creative Commons 3.0 Attribution License](https://creativecommons.org/licenses/by/3.0/).

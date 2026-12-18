@@ -1,17 +1,17 @@
-# ---- sources ----
-# The converter library is everything in convert/ except the CLI (main.c), so it can
-# be compiled into other hosts (e.g. the iOS app) on its own.
+# Libraries omit the command-line entry points. Keep the runtime root explicit so
+# local, unfinished shim replacements stay out of both production builds.
 CONVERT_LIB_SRCS := $(filter-out convert/main.c,$(wildcard convert/*.c))
-CONVERT_LIB_OBJS := $(patsubst convert/%.c,$(B)/convert/%.o,$(CONVERT_LIB_SRCS))
 APK_LIB_SRCS     := $(filter-out apk/main.c,$(wildcard apk/*.c))
-APK_LIB_OBJS     := $(patsubst apk/%.c,$(B)/apk/%.o,$(APK_LIB_SRCS))
-# List production sources explicitly: unfinished shim replacements can coexist locally.
-RUNTIME_SRCS     := $(addprefix runtime/,activity.c assets.c cpu.c dl.c entry.S jni.c \
-                    linker.c linux.c reloc.c session.c crash.c gl_generated.c libc_generated.c shim.c shim_android.c shim_cxx.c \
-                    shim_libc.c shim_posix.c symbols.c syscall.c thread.c)
-RUNTIME_OBJS     := $(patsubst runtime/%,$(B)/runtime/%.o,$(basename $(RUNTIME_SRCS)))
+RUNTIME_SRCS := runtime/cpu.c runtime/crash.c runtime/entry.S runtime/linux.c \
+                runtime/session.c runtime/syscall.c runtime/thread.c \
+                $(wildcard runtime/android/*.c runtime/linker/*.c runtime/shim/*.c runtime/generated/*.c)
+VM_SRCS := $(wildcard vm/*.c vm/*.S vm/natives/*.c)
+VM_DEX_SRCS := $(B)/vm/core_dex.c $(B)/vm/android_dex.c
 
-VM_SRCS := $(wildcard vm/*.c)
-VM_OBJS := $(patsubst vm/%.c,$(B)/vm/%.o,$(VM_SRCS)) $(B)/vm/jni_entry.o $(B)/vm/jni_varargs.o $(B)/vm/core_dex.o $(B)/vm/android_dex.o
-
+# Mirror the source tree inside B, including nested modules.
+objects = $(addprefix $(B)/,$(addsuffix .o,$(basename $(1))))
+CONVERT_LIB_OBJS := $(call objects,$(CONVERT_LIB_SRCS))
+APK_LIB_OBJS := $(call objects,$(APK_LIB_SRCS))
+RUNTIME_OBJS := $(call objects,$(RUNTIME_SRCS))
+VM_OBJS := $(call objects,$(VM_SRCS)) $(VM_DEX_SRCS:.c=.o)
 ALL_OBJS := $(CONVERT_LIB_OBJS) $(APK_LIB_OBJS) $(RUNTIME_OBJS) $(VM_OBJS)

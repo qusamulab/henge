@@ -1,13 +1,18 @@
 # ---- tests (macOS) ----
-TESTS := test_layout test_m1 test_patch test_dl test_shim test_cxx test_activity test_apk test_apk_index test_vm test_vm_lifecycle test_library test_scope test_gl
-TESTS += test_jni
-TESTS += test_files test_runtime_features
-TESTS += test_vm_jni_host
+VM_TESTS := test_vm test_vm_lifecycle test_jni test_vm_jni_host
+APK_TESTS := test_apk test_apk_index
+TESTS := $(VM_TESTS) $(APK_TESTS) test_layout test_m1 test_patch test_dl test_scope \
+         test_shim test_cxx test_activity test_gl test_library test_files test_runtime_features
+TEST_TARGETS := test-layout test-m1 test-patch test-dl test-scope test-shim test-cxx test-activity \
+                test-vm test-vm-lifecycle test-jni test-vm-jni-host test-apk test-library \
+                test-gl test-files test-runtime-features test-generated test-sign
+
+.PHONY: tests test $(TEST_TARGETS)
 tests: $(addprefix $(B)/tests/,$(TESTS))
 
-$(B)/tests/test_files: tests/test_files.c $(B)/libhenge-convert.a $(B)/libhenge-runtime.a $(B)/libhenge-apk.a
+$(B)/tests/test_files: tests/test_files.c $(CONVERT_LIBS)
 	@mkdir -p $(@D)
-	$(COMPILE.c) $< $(B)/libhenge-convert.a $(B)/libhenge-runtime.a $(B)/libhenge-apk.a -lz -framework Security -framework CoreFoundation $(LDFLAGS) $(LDLIBS) -o $@
+	$(COMPILE.c) $< $(CONVERT_LIBS) $(CONVERT_LDLIBS) $(LDFLAGS) $(LDLIBS) -o $@
 
 test-files: $(B)/tests/test_files $(B)/samples/libadd.so $(B)/samples/libmissing.so ## file-backed conversion, signing and on-demand loading
 	$(B)/tests/test_files $(B)/samples/libadd.so $(B)/samples/libmissing.so
@@ -22,30 +27,31 @@ test-generated: ## verify generated boundaries and the DEX reference scanner
 	python3 tests/test_dex_check.py
 
 # Most tests drive converted code through the runtime (+ the APK reader for assets).
-$(B)/tests/test_%: tests/test_%.c $(B)/libhenge-runtime.a $(B)/libhenge-apk.a
+$(B)/tests/test_%: tests/test_%.c $(RUNTIME_LIBS)
 	@mkdir -p $(@D)
-	$(COMPILE.c) $< $(B)/libhenge-runtime.a $(B)/libhenge-apk.a -lz $(LDFLAGS) $(LDLIBS) -o $@
+	$(COMPILE.c) $< $(RUNTIME_LIBS) -lz $(LDFLAGS) $(LDLIBS) -o $@
 
-$(B)/tests/test_vm $(B)/tests/test_vm_lifecycle $(B)/tests/test_jni $(B)/tests/test_vm_jni_host: $(B)/tests/%: tests/%.c $(B)/libhenge-vm.a $(B)/libhenge-runtime.a $(B)/libhenge-apk.a
+$(addprefix $(B)/tests/,$(VM_TESTS)): $(B)/tests/%: tests/%.c $(B)/libhenge-vm.a $(RUNTIME_LIBS)
 	@mkdir -p $(@D)
-	$(COMPILE.c) -I. $< $(B)/libhenge-vm.a $(B)/libhenge-runtime.a $(B)/libhenge-apk.a -lz -lm $(LDFLAGS) $(LDLIBS) -o $@
+	$(COMPILE.c) -I. $< $(B)/libhenge-vm.a $(RUNTIME_LIBS) -lz -lm $(LDFLAGS) $(LDLIBS) -o $@
 
 $(B)/tests/test_layout: tests/test_layout.c
 	@mkdir -p $(@D)
 	$(COMPILE.c) $< $(LDFLAGS) $(LDLIBS) -o $@
 
-$(B)/tests/test_apk $(B)/tests/test_apk_index: $(B)/tests/%: tests/%.c $(B)/libhenge-apk.a
+$(addprefix $(B)/tests/,$(APK_TESTS)): $(B)/tests/%: tests/%.c $(B)/libhenge-apk.a
 	@mkdir -p $(@D)
 	$(COMPILE.c) -Iapk $< $(B)/libhenge-apk.a -lz $(LDFLAGS) $(LDLIBS) -o $@
 
-LIBRARY_SWIFT_SRCS := app/HengeHost/Core/APKMetadata.swift \
-    app/HengeHost/Core/APKPreparation.swift \
-    app/HengeHost/Features/Library/APKStorage.swift app/HengeHost/Features/Library/APKLibrary.swift
+LIBRARY_SWIFT_SRCS := tests/test_library_features.swift \
+                      $(filter-out %/APKType.swift,$(wildcard app/HengeHost/Core/APK/*.swift)) \
+                      $(wildcard app/HengeHost/Features/Library/Data/*.swift)
+BRIDGING_HEADER := app/HengeHost/Core/henge-Bridging-Header.h
 
-$(B)/tests/test_library: tests/test_library.swift $(LIBRARY_SWIFT_SRCS) $(B)/libhenge-convert.a $(B)/libhenge-runtime.a $(B)/libhenge-apk.a include/henge/apk.h
+$(B)/tests/test_library: tests/test_library.swift $(LIBRARY_SWIFT_SRCS) $(CONVERT_LIBS) $(BRIDGING_HEADER) $(wildcard include/henge/*.h)
 	@mkdir -p $(@D)
-	xcrun swiftc -parse-as-library -Iinclude -import-objc-header app/HengeHost/Core/henge-Bridging-Header.h \
-	  tests/test_library.swift $(LIBRARY_SWIFT_SRCS) $(B)/libhenge-convert.a $(B)/libhenge-runtime.a $(B)/libhenge-apk.a -lz -framework Security -o $@
+	xcrun swiftc -parse-as-library -Iinclude -import-objc-header $(BRIDGING_HEADER) \
+	  tests/test_library.swift $(LIBRARY_SWIFT_SRCS) $(CONVERT_LIBS) -lz -framework Security -o $@
 
 # Converted dylibs for the macOS tests, ad-hoc signed by henge-convert's built-in
 # signer and checked with Apple's codesign. Always reconverted (FORCE) so CONVERT_FLAGS
@@ -109,7 +115,6 @@ test-vm: $(B)/tests/test_vm ## run Java test code on the henge-vm bytecode inter
 	$(B)/tests/test_vm vm/tests/kttest.dex 'Lkt/KtTestKt;'
 	$(B)/tests/test_vm vm/tests/vmtest.dex 'LAndroidTest;'
 
-.PHONY: test-vm-lifecycle
 test-vm-lifecycle: $(B)/tests/test_vm_lifecycle $(B)/samples/sample.apk ## check VM restart, GC accounting and failed-start cleanup
 	$(B)/tests/test_vm_lifecycle $(B)/samples/sample.apk
 
@@ -124,11 +129,18 @@ test-apk: $(B)/tests/test_apk $(B)/tests/test_apk_index $(B)/samples/sample.apk 
 	$(B)/tests/test_apk_index
 	$(B)/henge-apk info $(B)/samples/sample.apk
 
-test-library: $(B)/tests/test_library $(B)/samples/sample.apk ## test APK inspection, imports, search and sorting on macOS
-	$(B)/tests/test_library $(B)/samples/sample.apk
+test-library: $(B)/tests/test_library $(B)/samples/sample.apk $(B)/tests/labels.apk ## test imports, search, favorites and compatibility reports
+	$(B)/tests/test_library $(B)/samples/sample.apk $(B)/tests/labels.apk
 
-test: test-layout test-m1 test-patch test-dl test-shim test-cxx test-vm test-vm-lifecycle test-activity test-sign test-apk test-library test-scope test-gl test-jni test-files test-runtime-features test-generated test-vm-jni-host ## run all macOS tests
+test: $(TEST_TARGETS) ## run all macOS tests
 	@echo "ALL TESTS PASSED"
 
 
-$(addprefix $(B)/tests/,$(TESTS)): mk/config.mk mk/tests.mk
+$(addprefix $(B)/tests/,$(TESTS)): mk/config.mk mk/libraries.mk mk/tests.mk
+
+# Exercise @string labels and aliases with a real Android resource table.
+LABEL_FIXTURE := tests/fixtures/labels
+$(B)/tests/labels.apk: $(LABEL_FIXTURE)/AndroidManifest.xml $(wildcard $(LABEL_FIXTURE)/res/*/*.xml)
+	@mkdir -p $(@D)
+	"$(AAPT2)" compile --dir $(LABEL_FIXTURE)/res -o $(@D)/labels.zip
+	"$(AAPT2)" link -I "$(ANDROID_JAR)" --manifest $< -o $@ $(@D)/labels.zip

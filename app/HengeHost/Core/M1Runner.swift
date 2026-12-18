@@ -26,7 +26,6 @@ struct M1Check: Identifiable, Sendable {
 struct M1Report: Sendable {
     var checks: [M1Check] = []
     var dylibPath: String?
-    var finalCounter: Int32?
     var failures: Int { checks.filter { !$0.pass }.count }
     /// Exactly `PASS: m1 (0 failures)` / `FAIL: m1 (N failures)`; scripts grep for it.
     var summaryLine: String {
@@ -44,11 +43,11 @@ final class M1Runner: ObservableObject {
 
     @Published private(set) var state: State = .idle
     @Published private(set) var report = M1Report()
-    @Published private(set) var runCount = 0
+    @Published private(set) var requiresRestart = false
 
-    /// `*counter` after the previous run. libadd stays loaded (dyld and henge_link both
-    /// cache the image), so a re-run in the same process starts from where the last left off.
-    private var carriedCounter: Int32?
+    func refreshProcessState() {
+        requiresRestart = henge_guest_started() != 0
+    }
 
     var logText: String {
         (report.checks.map(\.logLine) + (state == .finished ? [report.summaryLine] : []))
@@ -56,7 +55,8 @@ final class M1Runner: ObservableObject {
     }
 
     func run() {
-        guard state != .running else { return }
+        guard state == .idle else { return }
+        defer { refreshProcessState() }
         state = .running
         report = M1Report()
         var error = [CChar](repeating: 0, count: 512)
@@ -67,13 +67,10 @@ final class M1Runner: ObservableObject {
             state = .finished
             return
         }
-        let startCounter = carriedCounter
         Task.detached(priority: .userInitiated) {
-            let result = M1Session(startCounter: startCounter).run()
+            let result = M1Session().run()
             await MainActor.run {
                 self.report = result
-                self.carriedCounter = result.finalCounter ?? self.carriedCounter
-                self.runCount += 1
                 self.state = .finished
             }
         }
@@ -85,9 +82,6 @@ private final class M1Session {
     private static let log = Logger(subsystem: Bundle.main.bundleIdentifier ?? "henge", category: "m1")
 
     private var report = M1Report()
-    private let startCounter: Int32?
-
-    init(startCounter: Int32?) { self.startCounter = startCounter }
 
     private func emit(_ line: String) {
         print(line)
@@ -171,7 +165,7 @@ private final class M1Session {
         let wasInitialized = unsafeBitCast(pInit, to: V_I.self)
         let counter = pCounter.assumingMemoryBound(to: Int32.self)
 
-        let c0 = startCounter ?? 40
+        let c0: Int32 = 40
         checkEq("add(2, 3)", add(2, 3), 5)
         checkEq("was_initialized()", wasInitialized(), 1)
         checkEq("*counter (initial)", counter.pointee, c0)
@@ -180,6 +174,5 @@ private final class M1Session {
         checkEq("*counter (after bumps)", counter.pointee, c0 + 2)
         checkEq("apply(0, 7, 5) [add]", apply(0, 7, 5), 12)
         checkEq("apply(1, 7, 5) [sub]", apply(1, 7, 5), 2)
-        report.finalCounter = counter.pointee
     }
 }
