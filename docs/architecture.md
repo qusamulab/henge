@@ -55,9 +55,9 @@ henge also contains an interpreter (`henge-vm`, §8), but only for Dalvik byteco
 | --- | --- | --- |
 | `henge-convert` | C | Converts ELF `.so` files into Mach-O dylibs. Also patches code (svc, TLS register). Runs both on the iPhone and on macOS |
 | Signer | C/Swift | Built-in ad hoc / CMS signer (`convert/sign.c`, `cms.c`, `signer_sec.c`); signs converted dylibs with an imported developer identity matching the host app |
-| Mini linker | C | After `dlopen`, reads the ELF dynamic info, resolves relocations, and calls initializers |
-| bionic shim (`runtime/shim*.c`) | C + asm | A table of bionic function names bridged to Darwin's libSystem. Absorbs ABI differences ([abi-differences.md](../research/abi-differences.md)). Compiled into the host app, not a separate library |
-| NDK shim (`runtime/shim_android.c`, `activity.c`, `assets.c`, `app/HengeHost/Platform/`) | C/ObjC | Implements NDK APIs (`libandroid.so`, EGL, AAudio) with UIKit / OpenGL ES / AudioUnit |
+| Mini linker (`runtime/linker/`) | C | After `dlopen`, reads the ELF dynamic info, resolves relocations, and calls initializers |
+| bionic shim (`runtime/shim/`) | C + asm | A table of bionic function names bridged to Darwin's libSystem. Absorbs ABI differences ([abi-differences.md](../research/abi-differences.md)). Compiled into the host app, not a separate library |
+| NDK shim (`runtime/android/`, `app/HengeHost/Platform/`) | C/ObjC | Implements NDK APIs (`libandroid.so`, EGL, AAudio) with UIKit / OpenGL ES / AudioUnit |
 | `henge-vm` (`vm/`) | C + Java | Dalvik bytecode interpreter with henge's own `java.*` and `android.*` classes (§8). Connected to native libraries through JNI and to the iOS host; Android class-library coverage remains limited |
 | Host app | Swift | APK management UI, runs conversion and signing, hosts the game view |
 
@@ -135,7 +135,7 @@ Before signing, the converter emits a static named abort stub for every strong `
 
 The APK detail screen lists imports and unresolved symbols across each dependency closure, distinguishes callable stubs from load blockers, and reports conversion errors and missing libraries. This static report cannot predict reflection, symbol versions or actual runtime paths.
 
-`scripts/libc-api.json` is a reviewed LP64 classification of the supported bionic names: direct ABI-compatible entry, generated errno wrapper, generated error-code/math wrapper, or handwritten adapter. `scripts/generate-libc.py` emits `runtime/libc_generated.c`; it does not turn unreviewed libc symbols into arbitrary Darwin pointers. This is a curated subset, not full bionic coverage.
+`scripts/libc-api.json` is a reviewed LP64 classification of the supported bionic names: direct ABI-compatible entry, generated errno wrapper, generated error-code/math wrapper, or handwritten adapter. `scripts/generate-libc.py` emits `runtime/generated/libc_generated.c`; it does not turn unreviewed libc symbols into arbitrary Darwin pointers. This is a curated subset, not full bionic coverage.
 
 ### 5.4 Crash reporting
 
@@ -176,7 +176,7 @@ The default backend is iOS OpenGL ES, with EGL implemented on EAGL. `scripts/gl-
 
 ### JNI
 
-Java activities use the JNI bridge in `vm/jni.c`, described below. The standalone `runtime/jni.c` fallback still supplies a minimal probing environment for pure NativeActivity apps that do not start henge-vm. That fallback does not provide Java objects.
+Java activities use the JNI bridge in `vm/jni.c`, described below. The standalone `runtime/android/native_jni.c` fallback still supplies a minimal probing environment for pure NativeActivity apps that do not start henge-vm. That fallback does not provide Java objects.
 
 ## 7. Code added at runtime
 

@@ -18,8 +18,7 @@ struct HengeApp: App {
                 .environmentObject(runner)
                 .environmentObject(library)
                 .environmentObject(converter)
-                // Run the M1 self-test at every launch (scripts grep stdout for its summary line);
-                // it runs off the main thread so the first frame isn't blocked.
+                // The simulator smoke test opts in with -selfTest YES and reads the summary from stdout.
                 .task {
                     if UserDefaults.standard.bool(forKey: "selfTest"), runner.state == .idle { runner.run() }
                 }

@@ -91,6 +91,8 @@ final class ScreenRecorder: ObservableObject {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("henge-capture.mp4")
     }
 
+    func clearMessage() { message = nil }
+
     func toggle() {
         let recorder = RPScreenRecorder.shared()
         if recording {
@@ -127,6 +129,7 @@ struct GameScreen: View {
                     recorder.toggle()
                 } label: {
                     Image(systemName: recorder.recording ? "stop.circle.fill" : "record.circle")
+                        .accessibilityLabel(recorder.recording ? "Stop Recording" : "Record Screen")
                         .font(.title)
                         .foregroundStyle(recorder.recording ? .red : .white.opacity(0.8))
                         .shadow(radius: 3)
@@ -142,6 +145,19 @@ struct GameScreen: View {
                     .foregroundStyle(.white.opacity(0.8))
                     .shadow(radius: 3)
                     .padding(16)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let message = recorder.message {
+                Text(message)
+                    .font(.callout)
+                    .padding()
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                    .padding()
+                    .task(id: message) {
+                        do { try await Task.sleep(for: .seconds(4)) } catch { return }
+                        recorder.clearMessage()
+                    }
             }
         }
         .statusBarHidden()

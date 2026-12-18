@@ -78,6 +78,7 @@ struct Method {
 };
 
 struct Class {
+    VM *vm;
     const char *name;     /* descriptor, e.g. "Lfoo/Bar;" */
     Dex *dex;
     const uint8_t *class_def;
@@ -139,6 +140,18 @@ struct Thread {
     Thread *next;
 };
 
+struct class_index {
+    struct class_entry *entries;
+    size_t count, capacity;
+};
+
+#define VM_METHOD_CACHE_SIZE 8192
+struct method_cache_entry {
+    Class *cls;
+    const char *sig;
+    Method *method;
+};
+
 struct VM {
     Class *cls_object, *cls_string, *cls_class, *cls_throwable;
     pthread_mutex_t lock;     /* the global interpreter lock */
@@ -150,22 +163,25 @@ struct VM {
     int gc_wanted;
     Class **classes;          /* loaded classes */
     size_t nclasses, cap_classes;
+    struct class_index class_index;
+    Class *primitives[128];
+    struct method_cache_entry method_cache[VM_METHOD_CACHE_SIZE];
     Thread *threads;
     Thread *main_thread;
     void *jni;
     Ref *pins; size_t npins, cap_pins; /* native roots */
-    const char *(*intern)(VM *vm, const char *s);
     char **interned; size_t ninterned, cap_interned;
     Ref *string_pool; size_t nstring_pool, cap_string_pool; /* interned String objects (GC roots) */
     Ref *string_index; size_t cap_string_index;             /* open-addressed by vm_string_hash */
     const char *sig_to_string;                              /* interned "toString()Ljava/lang/String;" */
-    void *natives;            /* registered native methods */
+    struct native_entry *natives;
+    size_t nnatives, cap_natives;
     char errbuf[512];
 };
 
 /* ---- API ---- */
 
-VM *vm_create(void);
+VM *vm_create(void); /* NULL if the process already has a live VM */
 int vm_add_dex(VM *vm, const uint8_t *data, size_t size, char *err, size_t errlen); /* takes a borrowed buffer */
 Thread *vm_main_thread(VM *vm);
 Thread *vm_attach_thread(VM *vm);
@@ -211,7 +227,6 @@ Ref vm_class_object(Thread *t, Class *cls);
 Class *vm_primitive_class(VM *vm, char desc); /* "int" -> 'I' ... */
 
 Method *vm_resolve_method_slow(Thread *t, Dex *dex, uint32_t method_idx);
-const char *vm_method_sig(Thread *t, Dex *dex, uint32_t method_idx);
 Field *vm_resolve_field_slow(Thread *t, Dex *dex, uint32_t field_idx);
 
 uint32_t vm_field_offset(Class *cls, const char *name); /* instance field word offset, or UINT32_MAX */

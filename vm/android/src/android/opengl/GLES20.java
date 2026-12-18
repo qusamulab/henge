@@ -3,7 +3,7 @@ package android.opengl;
 import java.nio.Buffer;
 import java.nio.FloatBuffer;
 
-/** OpenGL ES 2.0: every call is forwarded to the platform's GLES (natives in vm/natives_android.c). */
+/** OpenGL ES 2.0: every call is forwarded to the platform's GLES (natives in vm/natives/natives_android.c). */
 public class GLES20 {
     public static final int GL_DEPTH_BUFFER_BIT = 0x100, GL_STENCIL_BUFFER_BIT = 0x400, GL_COLOR_BUFFER_BIT = 0x4000;
     public static final int GL_POINTS = 0, GL_LINES = 1, GL_LINE_LOOP = 2, GL_LINE_STRIP = 3, GL_TRIANGLES = 4,

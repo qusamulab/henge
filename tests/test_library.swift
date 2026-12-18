@@ -5,13 +5,13 @@ import Foundation
 struct LibraryTests {
     private static var failures = 0
 
-    private static func check(_ condition: Bool, _ message: String) {
+    static func check(_ condition: Bool, _ message: String) {
         print("\(condition ? "PASS" : "FAIL")  \(message)")
         if !condition { failures += 1 }
     }
 
     /// Build small real ZIP fixtures using the sample's compiled binary manifest.
-    private static func archive(at url: URL, entries: [String: Data], in directory: URL) throws {
+    static func archive(at url: URL, entries: [String: Data], in directory: URL) throws {
         let fm = FileManager.default
         let staging = directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try fm.createDirectory(at: staging, withIntermediateDirectories: true)
@@ -30,7 +30,7 @@ struct LibraryTests {
         guard zip.terminationStatus == 0 else { throw CocoaError(.fileWriteUnknown) }
     }
 
-    private static func manifest(in sample: URL) throws -> Data {
+    static func manifest(in sample: URL) throws -> Data {
         var error = [CChar](repeating: 0, count: 512)
         guard let apk = henge_apk_open(sample.path, &error, error.count) else {
             throw CocoaError(.fileReadCorruptFile)
@@ -46,8 +46,8 @@ struct LibraryTests {
     }
 
     static func main() async throws {
-        guard CommandLine.arguments.count == 2 else {
-            fatalError("usage: test_library sample.apk")
+        guard CommandLine.arguments.count == 3 else {
+            fatalError("usage: test_library sample.apk labels.apk")
         }
         let fm = FileManager.default
         let sample = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL
@@ -66,7 +66,10 @@ struct LibraryTests {
 
         let cache = root.appendingPathComponent("cache", isDirectory: true)
         let prepared = try APKPreparation.prepare(sample, cache: cache)
-        check(prepared.libraries.count == 1 && prepared.issues.isEmpty, "conversion creates a compatibility report")
+        check(prepared.libraries.count == 1 && prepared.compatibility.issues.isEmpty, "conversion creates a compatibility report")
+        let labels = URL(fileURLWithPath: CommandLine.arguments[2]).standardizedFileURL
+        try await checkCatalog(sample: sample, labels: labels, root: root)
+        checkReports(metadata: metadata, prepared: prepared)
         let converted = prepared.directory.appendingPathComponent("libadd.dylib")
         let original = try Data(contentsOf: converted)
         let oldDate = Date(timeIntervalSince1970: 100)
@@ -107,9 +110,9 @@ struct LibraryTests {
         try alteredBytes.write(to: altered)
         check(try APKPreparation.prepare(altered, cache: cache).directory != prepared.directory, "APK content change invalidates conversion cache")
 
-        let first = try storage.importFile(from: sample)
-        let second = try storage.importFile(from: sample)
-        let third = try storage.importFile(from: sample)
+        let first = try storage.importFile(from: sample).url
+        let second = try storage.importFile(from: sample).url
+        let third = try storage.importFile(from: sample).url
         check(first.lastPathComponent == "sample.apk" && second.lastPathComponent == "sample 2.apk"
               && third.lastPathComponent == "sample 3.apk", "duplicate names do not overwrite imported APKs")
         check(try Data(contentsOf: first) == Data(contentsOf: sample), "import preserves APK contents")
@@ -150,7 +153,7 @@ struct LibraryTests {
         try fm.copyItem(at: sample, to: oldSource)
         try fm.setAttributes([.creationDate: Date(timeIntervalSince1970: 1)], ofItemAtPath: oldSource.path)
         let before = Date()
-        let importedOld = try storage.importFile(from: oldSource)
+        let importedOld = try storage.importFile(from: oldSource).url
         let imported = try storage.files().first { $0.url.resolvingSymlinksInPath() == importedOld.resolvingSymlinksInPath() }
         check(imported.map { $0.dateAdded >= before.addingTimeInterval(-1) } == true, "import date reflects this import, not the source file's age")
 

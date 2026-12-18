@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">@string/title</string>
+    <string name="title">Henge Café</string>
+</resources>

@@ -1,7 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// The M1 self-test (mirrors tests/test_m1.c) plus environment facts.
 struct DiagnosticsView: View {
     @EnvironmentObject private var runner: M1Runner
     @State private var debuggerAttached = DeviceInfo.debuggerAttached
@@ -10,107 +9,110 @@ struct DiagnosticsView: View {
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
-            List {
-                Section {
-                    StatusHeader(state: runner.state, report: runner.report, runCount: runner.runCount)
-                }
+                List {
+                    Section {
+                        StatusHeader(state: runner.state, report: runner.report, requiresRestart: runner.requiresRestart)
+                        if runner.state == .idle && !runner.requiresRestart {
+                            PrimaryButton(title: "Run Self-Test", systemImage: "play.fill", action: runner.run)
+                        }
+                    } footer: {
+                        if runner.state != .running {
+                            Text(runner.requiresRestart
+                                 ? "Close henge from the app switcher and reopen it before running an APK or another test."
+                                 : "After this test, you’ll need to restart henge to run an APK.")
+                        }
+                    }
+                    ForEach(M1Check.Group.allCases, id: \.self) { group in
+                        let checks = runner.report.checks.filter { $0.group == group }
+                        if !checks.isEmpty {
+                            Section(group.rawValue) {
+                                ForEach(checks) { CheckRow(check: $0) }
+                            }
+                        }
+                    }
 
-                ForEach(M1Check.Group.allCases, id: \.self) { group in
-                    let checks = runner.report.checks.filter { $0.group == group }
-                    if !checks.isEmpty {
-                        Section(group.rawValue) {
-                            ForEach(checks) { CheckRow(check: $0) }
-                        }
+                    environment.id("environment")
+                }
+                .onChange(of: runner.state) { state in
+                    if state == .finished, let target = UserDefaults.standard.string(forKey: "diagnosticsScroll") {
+                        proxy.scrollTo(target, anchor: .top)
                     }
                 }
-
-                Section {
-                    LabeledContent("OS", value: DeviceInfo.osVersion)
-                    LabeledContent("Runtime", value: DeviceInfo.runtimeKind)
-                    LabeledContent("CPU", value: DeviceInfo.cpuArch)
-                    LabeledContent("Debugger") {
-                        HStack(spacing: 6) {
-                            Image(systemName: debuggerAttached ? "ladybug.fill" : "ladybug")
-                                .accessibilityHidden(true)
-                            Text(debuggerAttached ? "Attached" : "Detached")
-                        }
-                        .foregroundStyle(debuggerAttached ? .orange : .secondary)
-                    }
-                    if let path = runner.report.dylibPath {
-                        LabeledContent("Dylib platform",
-                                       value: DeviceInfo.machOPlatform(atPath: path) ?? "unknown")
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Dylib path")
-                            Text(path)
-                                .font(.caption.monospaced())
-                                .foregroundStyle(.secondary)
-                                .textSelection(.enabled)
-                        }
-                    }
-                } header: {
-                    Text("Environment")
-                } footer: {
-                    Text("M1 is only done once the test also passes with the debugger detached.")
-                }
-                .id("environment")
-            }
-            // Launch with `-diagnosticsScroll environment` to scroll there once results are in (screenshots).
-            .onChange(of: runner.state) { state in
-                if state == .finished, let target = UserDefaults.standard.string(forKey: "diagnosticsScroll") {
-                    proxy.scrollTo(target, anchor: .top)
-                }
-            }
             }
             .navigationTitle("Diagnostics")
-            .refreshable { rerun() }
+            .onAppear {
+                runner.refreshProcessState()
+                debuggerAttached = DeviceInfo.debuggerAttached
+            }
             .toolbar {
-                ToolbarItemGroup(placement: .navigationBarTrailing) {
-                    Menu {
+                if runner.state == .finished {
+                    ToolbarItemGroup(placement: .navigationBarTrailing) {
+                        Button {
+                            UIPasteboard.general.string = runner.logText
+                            copied = true
+                        } label: {
+                            Label(copied ? "Log Copied" : "Copy Log", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        }
+                        .task(id: copied) {
+                            guard copied else { return }
+                            try? await Task.sleep(for: .seconds(2))
+                            copied = false
+                        }
                         ShareLink(item: runner.logText) {
                             Label("Share Log", systemImage: "square.and.arrow.up")
                         }
-                        Button {
-                            UIPasteboard.general.string = runner.logText
-                        } label: {
-                            Label("Copy Log", systemImage: "doc.on.doc")
-                        }
-                    } label: {
-                        Label("Log", systemImage: "square.and.arrow.up")
                     }
-                    .disabled(runner.state != .finished)
-
-                    Button(action: rerun) {
-                        Label("Run Again", systemImage: "arrow.clockwise")
-                    }
-                    .disabled(runner.state == .running)
                 }
             }
         }
     }
 
-    private func rerun() {
-        debuggerAttached = DeviceInfo.debuggerAttached
-        runner.run()
+    private var environment: some View {
+        Section {
+            LabeledContent("OS", value: DeviceInfo.osVersion)
+            LabeledContent("Runtime", value: DeviceInfo.runtimeKind)
+            LabeledContent("CPU", value: DeviceInfo.cpuArch)
+            LabeledContent("Debugger") {
+                HStack(spacing: 6) {
+                    Image(systemName: debuggerAttached ? "ladybug.fill" : "ladybug")
+                        .accessibilityHidden(true)
+                    Text(debuggerAttached ? "Attached" : "Detached")
+                }
+                .foregroundStyle(debuggerAttached ? .orange : .secondary)
+            }
+            if let path = runner.report.dylibPath {
+                LabeledContent("Dylib platform",
+                               value: DeviceInfo.machOPlatform(atPath: path) ?? "unknown")
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Dylib path")
+                    Text(path)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+            }
+        } header: {
+            Text("Environment")
+        } footer: {
+            Text("For a standalone result, run the test with the debugger detached.")
+        }
     }
 }
 
 private struct StatusHeader: View {
     let state: M1Runner.State
     let report: M1Report
-    let runCount: Int
+    let requiresRestart: Bool
 
     var body: some View {
         HStack(spacing: 16) {
             icon
-                .font(.system(size: 44))
-                .frame(width: 52)
+                .font(.largeTitle)
+                .frame(width: 48)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.title3.bold())
-                Text(subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                Text(title).font(.title3.bold())
+                Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
             }
         }
         .padding(.vertical, 8)
@@ -119,27 +121,32 @@ private struct StatusHeader: View {
 
     @ViewBuilder private var icon: some View {
         switch state {
-        case .idle, .running:
+        case .idle:
+            Image(systemName: requiresRestart ? "arrow.clockwise.circle" : "stethoscope")
+                .foregroundStyle(.tint)
+        case .running:
             ProgressView().controlSize(.large)
         case .finished:
-            Image(systemName: passed ? "checkmark.seal.fill" : "xmark.seal.fill")
-                .foregroundStyle(passed ? .green : .red)
+            Image(systemName: report.failures == 0 ? "checkmark.seal.fill" : "xmark.seal.fill")
+                .foregroundStyle(report.failures == 0 ? .green : .red)
         }
     }
 
-    private var passed: Bool { report.failures == 0 }
-
     private var title: String {
-        guard state == .finished else { return "Running self-test…" }
-        let total = report.checks.count
-        return "\(total - report.failures)/\(total) passed"
+        switch state {
+        case .idle: return requiresRestart ? "Restart Required" : "Runtime self-test"
+        case .running: return "Running self-test…"
+        case .finished: return "\(report.checks.count - report.failures) of \(report.checks.count) checks passed"
+        }
     }
 
     private var subtitle: String {
-        guard state == .finished else { return "M1: libadd.so converted to Mach-O" }
-        var s = report.summaryLine
-        if runCount > 1 { s += " · run \(runCount)" }
-        return s
+        switch state {
+        case .idle: return requiresRestart ? "This session has already loaded native code."
+            : "Check library loading, symbol lookup and native calls with the bundled sample."
+        case .running: return "Checking the converted libadd library."
+        case .finished: return report.failures == 0 ? "The bundled sample passed all checks." : "See the failed checks below."
+        }
     }
 }
 

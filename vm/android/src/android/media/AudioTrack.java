@@ -1,6 +1,6 @@
 package android.media;
 
-/** Output only. Backed by the platform's AAudio output stream (natives in vm/natives_android.c). */
+/** Output only. Backed by the platform's AAudio output stream (natives in vm/natives/natives_android.c). */
 public class AudioTrack {
     public static final int MODE_STATIC = 0, MODE_STREAM = 1;
     public static final int PLAYSTATE_STOPPED = 1, PLAYSTATE_PAUSED = 2, PLAYSTATE_PLAYING = 3;

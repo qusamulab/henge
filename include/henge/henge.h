@@ -142,7 +142,7 @@ henge_image *henge_load(const char *name, char *err, size_t errlen);
 /* Looks up an exported symbol via DT_GNU_HASH (or DT_HASH). */
 void *henge_dlsym(henge_image *image, const char *name);
 
-/* ---- NativeActivity host (runtime/activity.c) ---- */
+/* ---- NativeActivity host (runtime/android/activity.c) ---- */
 
 typedef struct henge_activity henge_activity;
 
