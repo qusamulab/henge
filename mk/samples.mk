@@ -15,7 +15,7 @@ $(B)/samples/libgl.so: samples/libgl/main.c
 
 $(B)/samples/libjnitest.so: samples/libjni/main.c
 	@mkdir -p $(@D)
-	$(NDK_CC) $(NDK_FLAGS) -o $@ $<
+	$(NDK_CC) $(NDK_FLAGS) -o $@ $< -landroid
 
 $(B)/samples/libjnifail.so: samples/libjni/fail.c
 	@mkdir -p $(@D)

@@ -108,8 +108,18 @@ static int shim_input_pre_dispatch(struct AInputQueue *q, struct AInputEvent *ev
 
 static void shim_input_finish(struct AInputQueue *q, struct AInputEvent *event, int handled)
 {
-    (void)q;
-    (void)handled;
+    if (event->type == AL_INPUT_TYPE_KEY && !handled) {
+        /* What the framework does with keys the app leaves alone: Escape acts as Back, and Back
+         * (pressed and released) finishes the activity. */
+        if (event->key_code == AL_KEYCODE_ESCAPE) {
+            struct AInputEvent back = *event;
+            back.key_code = AL_KEYCODE_BACK;
+            hr_input_queue_push(q, &back);
+        } else if (event->key_code == AL_KEYCODE_BACK) {
+            if (event->action == AL_KEY_ACTION_UP && q->back_down) hr_activity_finish(q->activity);
+            q->back_down = event->action == AL_KEY_ACTION_DOWN;
+        }
+    }
     free(event);
 }
 
@@ -135,6 +145,7 @@ static float shim_zerof(const struct AInputEvent *e, size_t i) { (void)e; (void)
 static float shim_offset(const struct AInputEvent *e) { (void)e; return 0.0f; }
 static int shim_tool_type(const struct AInputEvent *e, size_t i) { (void)e; (void)i; return 1; /* FINGER */ }
 static size_t shim_history_size(const struct AInputEvent *e) { (void)e; return 0; }
+static int shim_meta_state(const struct AInputEvent *e) { return e->meta_state; }
 static int shim_key_code(const struct AInputEvent *e) { return e->key_code; }
 
 #define E HR_SHIM
@@ -170,7 +181,7 @@ const struct hr_shim_entry hr_shim_input[] = {
     E("AKeyEvent_getAction", shim_motion_action),
     E("AKeyEvent_getKeyCode", shim_key_code),
     E("AKeyEvent_getFlags", shim_zero),
-    E("AKeyEvent_getMetaState", shim_zero),
+    E("AKeyEvent_getMetaState", shim_meta_state),
     E("AKeyEvent_getRepeatCount", shim_zero),
     E("AKeyEvent_getScanCode", shim_zero),
     E("AKeyEvent_getDownTime", shim_down_time),

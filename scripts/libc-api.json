@@ -432,6 +432,11 @@
       "source": "runtime/android/window.c"
     },
     {
+      "name": "ANativeWindow_fromSurface",
+      "category": "handwritten",
+      "source": "runtime/android/window.c"
+    },
+    {
       "name": "ANativeWindow_getFormat",
       "category": "handwritten",
       "source": "runtime/android/window.c"

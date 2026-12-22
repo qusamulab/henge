@@ -2,7 +2,7 @@ import ReplayKit
 import SwiftUI
 import UIKit
 
-/// The OpenGL ES surface a NativeActivity draws into, and its touches.
+/// The surface the guest draws into, its touches, and keys from an external keyboard.
 final class GameSurfaceView: UIView {
     override class var layerClass: AnyClass { CAEAGLLayer.self }
 
@@ -10,10 +10,12 @@ final class GameSurfaceView: UIView {
     var onReady: ((UnsafeMutableRawPointer, Int, Int) -> Void)?
     var onResize: ((Int, Int) -> Void)?
     var onTouch: ((henge_touch_phase, Int32, Float, Float) -> Void)?
+    var onKey: ((Int32, Bool) -> Void)?
 
     private var reported = false
     private var fingers: [ObjectIdentifier: Int32] = [:]
     private var nextFinger: Int32 = 0
+    private var heldKeys: Set<Int32> = []
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -61,6 +63,42 @@ final class GameSurfaceView: UIView {
         }
     }
 
+    override var canBecomeFirstResponder: Bool { true }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { becomeFirstResponder() }
+    }
+
+    override func resignFirstResponder() -> Bool {
+        for code in heldKeys { onKey?(code, false) }
+        heldKeys = []
+        return super.resignFirstResponder()
+    }
+
+    /// Passes on the presses that are Android keys and returns the others.
+    private func send(_ presses: Set<UIPress>, down: Bool) -> Set<UIPress> {
+        presses.filter { press in
+            let code = press.key.map { henge_key_code(UInt32($0.keyCode.rawValue)) } ?? 0
+            guard code != 0 else { return true }
+            if down ? heldKeys.insert(code).inserted : heldKeys.remove(code) != nil { onKey?(code, down) }
+            return false
+        }
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let others = send(presses, down: true)
+        if !others.isEmpty { super.pressesBegan(others, with: event) }
+    }
+    override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let others = send(presses, down: false)
+        if !others.isEmpty { super.pressesEnded(others, with: event) }
+    }
+    override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let others = send(presses, down: false)
+        if !others.isEmpty { super.pressesCancelled(others, with: event) }
+    }
+
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { send(touches, HENGE_TOUCH_BEGAN) }
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { send(touches, HENGE_TOUCH_MOVED) }
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { send(touches, HENGE_TOUCH_ENDED) }
@@ -75,6 +113,7 @@ private struct GameSurface: UIViewRepresentable {
         v.onReady = { [weak runner] layer, w, h in runner?.startActivity(layer: layer, width: w, height: h) }
         v.onResize = { [weak runner] w, h in runner?.resize(width: w, height: h) }
         v.onTouch = { [weak runner] phase, id, x, y in runner?.touch(phase, id: id, x: x, y: y) }
+        v.onKey = { [weak runner] code, down in runner?.key(code, down: down) }
         return v
     }
 
@@ -115,7 +154,7 @@ final class ScreenRecorder: ObservableObject {
     }
 }
 
-/// Full-screen host for a running NativeActivity.
+/// Full-screen host for a running guest.
 struct GameScreen: View {
     @ObservedObject var runner: ConvertRunner
     @StateObject private var recorder = ScreenRecorder()
@@ -136,15 +175,9 @@ struct GameScreen: View {
                         .padding(16)
                 }
             }
-            Button {
-                runner.stop()
-            } label: {
-                Label("Close", systemImage: "xmark.circle.fill")
-                    .labelStyle(.iconOnly)
-                    .font(.title)
-                    .foregroundStyle(.white.opacity(0.8))
-                    .shadow(radius: 3)
-                    .padding(16)
+            HStack(spacing: 0) {
+                overlayButton("Close", systemImage: "xmark.circle.fill") { runner.stop() }
+                overlayButton("Back", systemImage: "chevron.backward.circle.fill") { runner.pressBack() }
             }
         }
         .overlay(alignment: .bottom) {
@@ -161,5 +194,16 @@ struct GameScreen: View {
             }
         }
         .statusBarHidden()
+    }
+
+    private func overlayButton(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .labelStyle(.iconOnly)
+                .font(.title)
+                .foregroundStyle(.white.opacity(0.8))
+                .shadow(radius: 3)
+                .padding(16)
+        }
     }
 }

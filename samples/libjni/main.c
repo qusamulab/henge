@@ -1,3 +1,4 @@
+#include <android/native_window_jni.h>
 #include <jni.h>
 #include <pthread.h>
 #include <stdarg.h>
@@ -165,6 +166,16 @@ JNIEXPORT jdouble JNICALL Java_JniTest_mix(JNIEnv *env, jclass c,
 { (void)env; (void)c; return a+b+d+e+f+g+h+i+j+k+x+y+z+u+v+w+q+r+s+t; }
 JNIEXPORT jobject JNICALL Java_JniTest_identity(JNIEnv *env, jclass c, jobject value)
 { (void)env; (void)c; return value; }
+
+JNIEXPORT jint JNICALL Java_dev_henge_jnitest_JniActivity_windowWidth(JNIEnv *env, jclass activity, jobject surface)
+{
+    (void)activity;
+    ANativeWindow *window = ANativeWindow_fromSurface(env, surface);
+    if (!window) return -1;
+    jint width = ANativeWindow_getWidth(window);
+    ANativeWindow_release(window);
+    return width;
+}
 
 JNIEXPORT jint JNICALL Java_dev_henge_jnitest_JniActivity_runNative(JNIEnv *env, jclass activity)
 {

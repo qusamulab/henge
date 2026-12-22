@@ -77,6 +77,23 @@ int main(int argc, char **argv)
     for (int i = 0; i < 200 && touches() < 5; i++) usleep(10000);
     CHECK("fingers up (ACTION_UP)", touches() == 5 && last_action() == 1);
 
+    /* keys: Shift + A, then Back, which the sample leaves unhandled */
+    int (*keys)(void) = (int (*)(void))henge_dlsym(img, "native_keys");
+    int (*last_key)(void) = (int (*)(void))henge_dlsym(img, "native_last_key");
+    henge_activity_key(act, henge_key_code(0xe1), 1);
+    henge_activity_key(act, henge_key_code(0x04), 1);
+    for (int i = 0; i < 200 && keys() < 2; i++) usleep(10000);
+    CHECK("key down with Shift held", keys() == 2 && last_key() == (29 | 0x41 << 12));
+    henge_activity_key(act, henge_key_code(0x04), 0);
+    henge_activity_key(act, henge_key_code(0xe1), 0);
+    henge_activity_key(act, HENGE_KEY_BACK, 1);
+    for (int i = 0; i < 200 && keys() < 5; i++) usleep(10000);
+    CHECK("modifiers are released", keys() == 5 && last_key() == 4 && !henge_activity_finished(act));
+    henge_activity_key(act, HENGE_KEY_BACK, 0);
+    for (int i = 0; i < 200 && !henge_activity_finished(act); i++) usleep(10000);
+    CHECK("unhandled Back finishes the activity", henge_activity_finished(act));
+    CHECK("unknown keys have no code", henge_key_code(0) == 0 && henge_key_code(1000) == 0);
+
     henge_activity_stop(act);
     CHECK("destroy delivered (stage 8)", stage() & 8);
 

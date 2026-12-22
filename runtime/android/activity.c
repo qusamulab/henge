@@ -6,6 +6,7 @@
 #include "henge/henge.h"
 
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -36,7 +37,9 @@ struct henge_activity {
         int id;
         float x, y;
     } fingers[HR_MAX_POINTERS];
-    int64_t down_time_ns;
+    int64_t down_time_ns, key_down_time_ns;
+    int meta_state;
+    atomic_int finished;
 };
 
 typedef void (*create_fn)(struct hr_native_activity *, void *saved_state, size_t saved_size);
@@ -79,6 +82,7 @@ henge_activity *henge_activity_start(henge_image *lib, const struct henge_activi
     h->window.height = opts->height > 0 ? opts->height : PLACEHOLDER_HEIGHT;
     h->window.format = WINDOW_FORMAT_RGBA_8888;
     h->window.layer = opts->layer;
+    h->queue->activity = &h->a;
     h->a.callbacks = &h->cb;
     h->a.vm = hr_jni_vm;
     h->a.env = hr_jni_env;
@@ -157,6 +161,27 @@ void henge_activity_touch(henge_activity *h, enum henge_touch_phase phase, int i
     pthread_mutex_unlock(&h->touch_lock);
     hr_input_queue_push(h->queue, &ev);
 }
+
+void henge_activity_key(henge_activity *h, int key_code, int down)
+{
+    if (!h || key_code <= 0)
+        return;
+    struct AInputEvent ev = {.type = AL_INPUT_TYPE_KEY, .source = AL_SOURCE_KEYBOARD, .key_code = key_code,
+                             .action = down ? AL_KEY_ACTION_DOWN : AL_KEY_ACTION_UP, .event_time_ns = now_ns()};
+    pthread_mutex_lock(&h->touch_lock);
+    if (down) h->key_down_time_ns = ev.event_time_ns;
+    ev.down_time_ns = h->key_down_time_ns;
+    ev.meta_state = h->meta_state = hr_key_meta(h->meta_state, key_code, down);
+    pthread_mutex_unlock(&h->touch_lock);
+    hr_input_queue_push(h->queue, &ev);
+}
+
+void hr_activity_finish(struct hr_native_activity *a)
+{
+    ((henge_activity *)a)->finished = 1; /* a is its first member */
+}
+
+int henge_activity_finished(henge_activity *h) { return h && h->finished; }
 
 void henge_activity_stop(henge_activity *h)
 {

@@ -79,6 +79,22 @@ enum RunningGuest: Equatable, @unchecked Sendable {
         }
     }
 
+    /// `code` is an Android key code (`henge_key_code` or `HENGE_KEY_BACK`).
+    func key(_ code: Int32, down: Bool) {
+        switch self {
+        case .native(let activity): henge_activity_key(activity, code, down ? 1 : 0)
+        case .java(let host): vm_host_key(host, code, down ? 1 : 0)
+        }
+    }
+
+    /// The guest closed itself (Back, `finish()`, or an uncaught exception); it still has to be stopped.
+    var hasFinished: Bool {
+        switch self {
+        case .native(let activity): return henge_activity_finished(activity) != 0
+        case .java(let host): return vm_host_running(host) == 0
+        }
+    }
+
     func stop() {
         switch self {
         case .native(let activity): henge_activity_stop(activity)
