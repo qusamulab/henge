@@ -13,7 +13,7 @@ public class View {
     public boolean onTouchEvent(MotionEvent e) { return false; }
     public boolean performClick() { return false; }
     public void invalidate() {}
-    public boolean post(Runnable r) { new android.os.Handler().post(r); return true; }
+    public boolean post(Runnable r) { new android.os.Handler(android.os.Looper.getMainLooper()).post(r); return true; }
 
     public boolean dispatchTouchEvent(MotionEvent e) {
         if (touchListener != null && touchListener.onTouch(this, e)) return true;

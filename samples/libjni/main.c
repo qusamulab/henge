@@ -33,6 +33,25 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
     JNINativeMethod methods[] = {{"registered", "(I)I", (void *)registered}};
     return (*env)->RegisterNatives(env, c, methods, 1) == JNI_OK ? JNI_VERSION_1_6 : JNI_ERR;
 }
+static jclass counter_class;
+static int locked_ok;
+/* Adds to JniTest.counter, which only the class monitor protects. */
+static void *locked_adder(void *unused)
+{
+    (void)unused;
+    JNIEnv *env;
+    if ((*java_vm)->AttachCurrentThread(java_vm, &env, NULL) != JNI_OK) return NULL;
+    jfieldID counter = (*env)->GetStaticFieldID(env, counter_class, "counter", "I");
+    int ok = 1;
+    for (int i = 0; i < 2000; i++) {
+        if ((*env)->MonitorEnter(env, counter_class) != JNI_OK) ok = 0;
+        (*env)->SetStaticIntField(env, counter_class, counter, (*env)->GetStaticIntField(env, counter_class, counter) + 1);
+        if ((*env)->MonitorExit(env, counter_class) != JNI_OK) ok = 0;
+    }
+    if (ok) __atomic_add_fetch(&locked_ok, 1, __ATOMIC_SEQ_CST);
+    (*java_vm)->DetachCurrentThread(java_vm);
+    return NULL;
+}
 #define CHECK(condition) do { if (!(condition)) return __LINE__; } while (0)
 JNIEXPORT jint JNICALL Java_JniTest_nativeTest(JNIEnv *env, jclass clazz)
 {
@@ -99,6 +118,46 @@ JNIEXPORT jint JNICALL Java_JniTest_nativeTest(JNIEnv *env, jclass clazz)
     CHECK(thread_ok);
     CHECK(!(*env)->ExceptionCheck(env));
     return 0;
+}
+JNIEXPORT jint JNICALL Java_JniTest_monitors(JNIEnv *env, jclass clazz)
+{
+    CHECK((*env)->MonitorExit(env, clazz) == JNI_ERR && (*env)->ExceptionCheck(env));
+    (*env)->ExceptionClear(env);
+    counter_class = (*env)->NewGlobalRef(env, clazz);
+    pthread_t threads[4];
+    for (int i = 0; i < 4; i++) CHECK(pthread_create(&threads[i], NULL, locked_adder, NULL) == 0);
+    for (int i = 0; i < 4; i++) pthread_join(threads[i], NULL);
+    (*env)->DeleteGlobalRef(env, counter_class);
+    CHECK(locked_ok == 4);
+    return 0;
+}
+static uint8_t native_memory[16];
+/* java: a direct buffer Java made; heap: one that is not direct. */
+JNIEXPORT jobject JNICALL Java_JniTest_buffers(JNIEnv *env, jclass clazz, jobject java, jobject heap)
+{
+    (void)clazz;
+    uint8_t *p = (*env)->GetDirectBufferAddress(env, java);
+    if (!p || (uintptr_t)p % 16 || (*env)->GetDirectBufferCapacity(env, java) != 8 || p[0] != 1 || p[3] != 4) return NULL;
+    p[7] = 99;
+    if ((*env)->GetDirectBufferAddress(env, heap) || (*env)->GetDirectBufferCapacity(env, heap) != -1) return NULL;
+    if ((*env)->GetDirectBufferAddress(env, clazz) || (*env)->ExceptionCheck(env)) return NULL;
+    native_memory[2] = 42;
+    jobject made = (*env)->NewDirectByteBuffer(env, native_memory, sizeof native_memory);
+    return (*env)->GetDirectBufferAddress(env, made) == native_memory && (*env)->GetDirectBufferCapacity(env, made) == 16 ? made : NULL;
+}
+JNIEXPORT jint JNICALL Java_JniTest_nativeByte(JNIEnv *env, jclass clazz, jint i) { (void)env; (void)clazz; return native_memory[i]; }
+/* Calls a java.lang.reflect.Method, and returns it (or a constructor / field) made again from its id. */
+JNIEXPORT jobject JNICALL Java_JniTest_reflect(JNIEnv *env, jclass clazz, jobject method, jobject constructor, jobject field, jobjectArray out)
+{
+    jmethodID m = (*env)->FromReflectedMethod(env, method), c = (*env)->FromReflectedMethod(env, constructor);
+    jfieldID f = (*env)->FromReflectedField(env, field);
+    if (!m || !c || !f || m != (*env)->GetMethodID(env, clazz, "plus", "(I)I")) return NULL;
+    jobject made = (*env)->NewObject(env, clazz, c, 30);
+    if (!made || (*env)->GetIntField(env, made, f) != 30 || (*env)->CallIntMethod(env, made, m, 3) != 33) return NULL;
+    (*env)->SetObjectArrayElement(env, out, 0, (*env)->ToReflectedMethod(env, clazz, m, JNI_FALSE));
+    (*env)->SetObjectArrayElement(env, out, 1, (*env)->ToReflectedMethod(env, clazz, c, JNI_FALSE));
+    (*env)->SetObjectArrayElement(env, out, 2, (*env)->ToReflectedField(env, clazz, f, JNI_FALSE));
+    return made;
 }
 JNIEXPORT jdouble JNICALL Java_JniTest_mix(JNIEnv *env, jclass c,
     jint a,jdouble x,jint b,jdouble y,jint d,jdouble z,jint e,jdouble u,jint f,jdouble v,

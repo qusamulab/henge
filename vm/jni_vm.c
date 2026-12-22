@@ -1,5 +1,6 @@
 /* JavaVM: the invocation interface, each thread's JNIEnv, and the lifetime of the JNI state. */
 #include "jni_internal.h"
+#include "threads.h"
 #include "henge/henge.h"
 
 #include <stdlib.h>
@@ -23,12 +24,11 @@ static jint v_GetEnv(JavaVM *java_vm, void **out, jint version)
     if (!out) return JNI_ERR;
     *out = NULL;
     if (!jni_version_supported(version)) return JNI_EVERSION;
-    pthread_mutex_lock(&s->vm->lock);
-    for (Thread *t = s->vm->threads; t; t = t->next) if (!t->jni_detached && pthread_equal(t->pthread, pthread_self())) {
-        *out = vm_jni_env(t); pthread_mutex_unlock(&s->vm->lock); return JNI_OK;
-    }
-    pthread_mutex_unlock(&s->vm->lock);
-    return JNI_EDETACHED;
+    vm_lock(s->vm);
+    Thread *t = vm_current_thread(s->vm);
+    if (t) *out = vm_jni_env(t);
+    vm_unlock(s->vm);
+    return t ? JNI_OK : JNI_EDETACHED;
 }
 static jint v_Attach(JavaVM *java_vm, JNIEnv **out, void *args)
 {
@@ -36,25 +36,23 @@ static jint v_Attach(JavaVM *java_vm, JNIEnv **out, void *args)
     JavaVMAttachArgs *a = args;
     if (!out) return JNI_ERR;
     if (a && !jni_version_supported(a->version)) return JNI_EVERSION;
-    pthread_mutex_lock(&s->vm->lock);
+    vm_lock(s->vm);
     Thread *t = vm_attach_thread(s->vm);
-    *out = vm_jni_env(t);
-    pthread_mutex_unlock(&s->vm->lock);
-    return JNI_OK;
+    *out = t ? vm_jni_env(t) : NULL;
+    vm_unlock(s->vm);
+    return t ? JNI_OK : JNI_ENOMEM;
 }
 static jint v_Detach(JavaVM *java_vm)
 {
     struct jni_state *s = (void *)java_vm;
-    pthread_mutex_lock(&s->vm->lock);
-    Thread **link = &s->vm->threads;
-    while (*link && ((*link)->jni_detached || !pthread_equal((*link)->pthread, pthread_self()))) link = &(*link)->next;
-    Thread *t = *link;
-    if (!t) { pthread_mutex_unlock(&s->vm->lock); return JNI_EDETACHED; }
-    if (t == s->vm->main_thread || t->depth || t->lock_depth) { pthread_mutex_unlock(&s->vm->lock); return JNI_ERR; }
-    jni_drop_locals(t, 0);
-    *link = t->next;
-    free(t->jni_env); free(t->stack); free(t);
-    pthread_mutex_unlock(&s->vm->lock);
+    vm_lock(s->vm);
+    Thread *t = vm_current_thread(s->vm);
+    if (!t) { vm_unlock(s->vm); return JNI_EDETACHED; }
+    if (t == s->vm->main_thread || t->java || t->depth || t->lock_depth) { vm_unlock(s->vm); return JNI_ERR; }
+    vm_jni_thread_exit(t);
+    vm_unlink_thread(t);
+    vm_free_thread(t);
+    vm_unlock(s->vm);
     return JNI_OK;
 }
 static jint v_Destroy(JavaVM *vm) { (void)vm; return JNI_ERR; /* lifetime belongs to vm_host */ }
@@ -65,6 +63,7 @@ static const struct JNIInvokeInterface invoke_functions = {
 
 /* ---- lifetime ---- */
 
+void vm_jni_thread_exit(Thread *t) { if (jni_state(t->vm)) jni_drop_locals(t, 0); }
 int vm_jni_init(VM *vm)
 {
     struct jni_state *s = calloc(1, sizeof *s);

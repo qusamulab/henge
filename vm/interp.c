@@ -1,7 +1,7 @@
 /* The bytecode interpreter: every Dalvik opcode a normal app compiler emits, except
  * invoke-polymorphic / invoke-custom / method handles. */
 #include "arith.h"
-#include "vm.h"
+#include "threads.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -85,13 +85,26 @@ static inline __attribute__((always_inline)) int literal_op(unsigned op, uint32_
     EACH_LITERAL_OP(X) X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15) \
     X(16) X(17) X(18) X(19) X(20) X(21) X(22) X(23) X(24) X(25) X(26) X(27) X(28) X(29) X(30) X(31)
 
+/* Only native methods: compilers emit monitor instructions in the others. */
+static uint64_t invoke_synchronized(Thread *t, Method *m, uint32_t *args)
+{
+    Ref monitor = m->access & ACC_STATIC ? vm_class_object(t, m->cls) : args[0];
+    if (vm_monitor_enter(t, monitor) != 0) return 0;
+    uint64_t result = vm_jni_invoke(t, m, args);
+    Ref pending = t->exception;
+    t->exception = 0;
+    if (vm_monitor_exit(t, monitor) != 0) return 0;
+    t->exception = pending;
+    return result;
+}
+
 static uint64_t invoke_locked(Thread *t, Method *m, uint32_t *args)
 {
     VM *vm = t->vm;
     if (m->native)
         return m->native(t, args);
     if (m->access & ACC_NATIVE)
-        return vm_jni_invoke(t, m, args);
+        return m->access & ACC_SYNCHRONIZED ? invoke_synchronized(t, m, args) : vm_jni_invoke(t, m, args);
     if (!m->insns) {
         char msg[512];
         snprintf(msg, sizeof msg, "%s.%s", m->cls->name, m->sig);
@@ -125,7 +138,7 @@ static uint64_t invoke_locked(Thread *t, Method *m, uint32_t *args)
 #define NEXT(n) do { pc += (n); goto next; } while (0)
 #define THROW_NEW(cls, msg) do { vm_throw(t, cls, msg); goto exception; } while (0)
 #define NULLCHK(r) do { if ((r) == 0) { vm_throw(t, "Ljava/lang/NullPointerException;", NULL); goto exception; } } while (0)
-#define BRANCH(off) do { int32_t o_ = (off); pc += o_; if (o_ <= 0 && vm->gc_wanted) vm_gc(t); goto next; } while (0)
+#define BRANCH(off) do { int32_t o_ = (off); pc += o_; if (o_ <= 0 && vm_wants_attention(vm)) { vm_safepoint(t); if (t->exception) goto exception; } goto next; } while (0)
 
 next:;
     uint16_t inst = *pc;
@@ -172,8 +185,8 @@ next:;
         regs[VA] = vm_class_object(t, c);
         NEXT(2);
     }
-    case 0x1d: NULLCHK(regs[VA]); NEXT(1);
-    case 0x1e: NULLCHK(regs[VA]); NEXT(1);
+    case 0x1d: NULLCHK(regs[VA]); if (vm_monitor_enter(t, regs[VA]) != 0) goto exception; NEXT(1);
+    case 0x1e: NULLCHK(regs[VA]); if (vm_monitor_exit(t, regs[VA]) != 0) goto exception; NEXT(1);
     case 0x1f: {
         Ref r = regs[VA];
         if (r) {
@@ -384,7 +397,7 @@ next:;
                 if (v) target = v;
             }
         }
-        if (vm->gc_wanted) vm_gc(t);
+        if (vm_wants_attention(vm)) { vm_safepoint(t); if (t->exception) goto exception; }
         result = vm_invoke(t, target, argv);
         if (t->exception) goto exception;
         NEXT(3);
@@ -436,7 +449,7 @@ divide_by_zero:
 exception: {
         Ref er = t->exception;
         Object *eo = vm_obj(vm, er);
-        int32_t h = eo ? find_handler(t, m, (uint32_t)(pc - insns), eo) : -1;
+        int32_t h = eo && !vm_thread_stopping(t) ? find_handler(t, m, (uint32_t)(pc - insns), eo) : -1;
         if (h >= 0) {
             caught = er;
             t->exception = 0;

@@ -3,6 +3,7 @@ package android.app;
 import android.content.ContextWrapper;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.Looper;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
@@ -33,7 +34,10 @@ public class Activity extends ContextWrapper {
     public void setRequestedOrientation(int o) {}
     public void finish() { henge_finished = true; }
     public boolean isFinishing() { return henge_finished; }
-    public final void runOnUiThread(Runnable r) { new Handler().post(r); }
+    public final void runOnUiThread(Runnable r) {
+        if (Looper.getMainLooper().isCurrentThread()) r.run();
+        else new Handler(Looper.getMainLooper()).post(r);
+    }
     public final Activity getParent() { return null; }
 
     // called by the host

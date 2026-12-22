@@ -1,6 +1,7 @@
 /* Type and member resolution, virtual dispatch and class initialization. class_load.c builds the classes. */
 #include "descriptors.h"
 #include "dex_read.h"
+#include "threads.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -216,6 +217,17 @@ static void apply_static_values(Thread *t, Class *c)
     }
 }
 
+static int run_initializer(Thread *t, Class *c)
+{
+    if (c->super && vm_init_class(t, c->super) != 0)
+        return -1;
+    apply_static_values(t, c);
+    Method *clinit = find_declared(c, vm_intern(t->vm, "<clinit>()V"));
+    if (clinit)
+        vm_invoke(t, clinit, NULL);
+    return t->exception ? -1 : 0;
+}
+
 int vm_init_class(Thread *t, Class *c)
 {
     if (c->state >= 3) {
@@ -225,24 +237,20 @@ int vm_init_class(Thread *t, Class *c)
         }
         return 0;
     }
-    if (c->state == 2)
-        return 0; /* being initialized on this thread (the global lock keeps others out) */
+    if (c->state == 2) {
+        if (c->init_thread == t)
+            return 0; /* a use from within its own <clinit> */
+        vm_await_class(t, c);
+        if (vm_thread_stopping(t)) { t->exception = t->vm->stop_error; return -1; }
+        return vm_init_class(t, c);
+    }
     c->state = 2;
-    if (c->super && vm_init_class(t, c->super) != 0) {
-        c->state = 4;
-        return -1;
-    }
-    apply_static_values(t, c);
-    Method *clinit = find_declared(c, vm_intern(t->vm, "<clinit>()V"));
-    if (clinit) {
-        vm_invoke(t, clinit, NULL);
-        if (t->exception) {
-            c->state = 4;
-            return -1;
-        }
-    }
-    c->state = 3;
-    return 0;
+    c->init_thread = t;
+    int ok = run_initializer(t, c) == 0;
+    c->state = ok ? 3 : 4;
+    c->init_thread = NULL;
+    vm_class_ready(t->vm);
+    return ok ? 0 : -1;
 }
 
 Ref vm_class_object(Thread *t, Class *c)

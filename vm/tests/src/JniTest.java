@@ -1,3 +1,5 @@
+import java.nio.ByteBuffer;
+
 public class JniTest {
     public int value;
     public boolean flag;
@@ -25,6 +27,24 @@ public class JniTest {
         if (registered(7) != 21) return 3;
         Object o = new JniTest(8);
         if (identity(o) != o) return 4;
+        if (monitors() != 0 || counter != 8000) return 5;
+        ByteBuffer made = buffers(ByteBuffer.allocateDirect(8).putInt(0, 0x01020304), ByteBuffer.allocate(8));
+        if (made == null || made.get(2) != 42 || !made.isDirect() || made.hasArray()) return 6;
+        made.putShort(4, (short) 0x0506);
+        if (nativeByte(4) != 5 || nativeByte(5) != 6) return 7;
+        try {
+            Object[] all = {JniTest.class.getMethod("plus", int.class), JniTest.class.getConstructor(int.class), JniTest.class.getField("value")};
+            Object[] again = new Object[3];
+            if (reflect(all[0], all[1], all[2], again) == null) return 8;
+            for (int i = 0; i < 3; i++) if (!all[i].equals(again[i]) || !all[i].toString().equals(again[i].toString())) return 9;
+        } catch (Exception e) {
+            return 10;
+        }
         return 0;
     }
+    public static int counter;
+    public static native int monitors();
+    public static native ByteBuffer buffers(ByteBuffer java, ByteBuffer heap);
+    public static native int nativeByte(int i);
+    public static native Object reflect(Object method, Object constructor, Object field, Object[] out);
 }

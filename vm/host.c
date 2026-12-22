@@ -402,7 +402,11 @@ static int run_frame(struct run *r)
     if (r->have_gl) {
         Ref drawn = (Ref)vm_invoke(r->t, r->draw_frame, (uint32_t[]){r->view});
         if (r->t->exception) { report_exception(r->h, r->t, "onDrawFrame"); return 0; }
-        if (drawn & 0xff) egl_swap(&r->egl);
+        if (drawn & 0xff) { /* may wait for the display */
+            unsigned depth = vm_suspend(r->t);
+            egl_swap(&r->egl);
+            vm_resume(r->t, depth);
+        }
     }
     return !(vm_obj(r->vm, r->activity)->u.words[r->off_finished] & 0xff);
 }
@@ -433,7 +437,8 @@ static void teardown(struct run *r)
     egl_teardown(&r->egl);
     h->running = 0;
     if (r->t) while (r->t->lock_depth) vm_leave(r->t);
-    if (r->vm && vm_jni_has_libraries(r->vm)) {
+    int running = r->vm ? vm_stop_java_threads(r->t, 2000) : 0;
+    if (r->vm && (running || vm_jni_has_libraries(r->vm))) {
         /* Stop the frame loop, retaining everything a native worker could still reference.
          * There is no safe way to cancel arbitrary guest pthreads or unload their code. */
         vm_enter(r->t);

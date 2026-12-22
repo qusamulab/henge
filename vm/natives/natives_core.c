@@ -1,11 +1,11 @@
 /* Object, Class, reflection, threads, System and PrintStream. */
 #include "natives.h"
+#include "../threads.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/time.h>
 #include <time.h>
-#include <unistd.h>
 
 /* ---- Object ---- */
 
@@ -49,22 +49,37 @@ NATIVE(object_clone)
     return r;
 }
 
-NATIVE(object_notify) { UNUSED; return 0; }
+NATIVE(object_init) { UNUSED; return 0; }
+NATIVE(object_notify) { vm_monitor_notify(t, a[0], 0); return 0; }
+NATIVE(object_notify_all) { vm_monitor_notify(t, a[0], 1); return 0; }
+NATIVE(object_wait) { vm_monitor_wait(t, a[0], (int64_t)vm_wide(&a[1])); return 0; }
 
-NATIVE(thread_sleep)
+/* ---- Thread ---- */
+
+NATIVE(thread_sleep) { vm_sleep(t, (int64_t)vm_wide(a)); return 0; }
+NATIVE(thread_start) { return vm_start_java_thread(t, a[0]) == 0; }
+NATIVE(thread_yield) { (void)a; vm_resume(t, vm_suspend(t)); return 0; }
+
+/* The Thread object of the VM's first thread or of an attached native thread is made on demand. */
+static Ref thread_object(Thread *t, Thread *of)
 {
-    uint64_t ms = vm_wide(a);
-    unsigned depth = vm_suspend(t);
-    if (ms > 0) usleep((useconds_t)(ms > 3600000 ? 3600000000u : ms * 1000));
-    vm_resume(t, depth);
-    return 0;
+    if (!of->thread_obj)
+        of->thread_obj = (Ref)vm_call_static(t, "Ljava/lang/Thread;", "henge_attach", "(Z)Ljava/lang/Thread;", (uint32_t[]){of == t->vm->main_thread});
+    return of->thread_obj;
 }
+NATIVE(thread_current) { (void)a; return thread_object(t, t); }
+NATIVE(thread_main) { (void)a; return thread_object(t, t->vm->main_thread); }
+NATIVE(thread_interrupt) { vm_interrupt(t->vm, a[0]); return 0; }
+NATIVE(thread_is_interrupted) { return (uint64_t)vm_is_interrupted(t->vm, a[0]); }
+NATIVE(thread_interrupted) { (void)a; int was = t->interrupted; t->interrupted = 0; return (uint64_t)was; }
+NATIVE(thread_holds_lock) { if (!a[0]) return (uint64_t)npe(t); return obj(t, a[0])->lock_owner == t->id; }
 
-NATIVE(object_wait)
+NATIVE(thread_uncaught)
 {
-    uint64_t ms = vm_wide(&a[1]);
-    if (ms > 0) usleep((useconds_t)(ms > 1000000 ? 1000000000 : ms * 1000));
-    (void)t;
+    char *message = vm_string_utf8(t->vm, a[0]);
+    if (vm_android_log) vm_android_log(6, "AndroidRuntime", message);
+    else fprintf(stderr, "%s\n", message);
+    free(message);
     return 0;
 }
 
@@ -267,12 +282,12 @@ NATIVE(print_write)
 
 void vm_register_core_natives(VM *vm)
 {
-    R("Ljava/lang/Object;", "<init>", "()V", object_notify);
+    R("Ljava/lang/Object;", "<init>", "()V", object_init);
     R("Ljava/lang/Object;", "getClass", "()Ljava/lang/Class;", object_get_class);
     R("Ljava/lang/Object;", "hashCode", "()I", object_hash_code);
     R("Ljava/lang/Object;", "clone", "()Ljava/lang/Object;", object_clone);
     R("Ljava/lang/Object;", "notify", "()V", object_notify);
-    R("Ljava/lang/Object;", "notifyAll", "()V", object_notify);
+    R("Ljava/lang/Object;", "notifyAll", "()V", object_notify_all);
     R("Ljava/lang/Object;", "wait", "(J)V", object_wait);
     R("Ljava/lang/Class;", "getName", "()Ljava/lang/String;", class_get_name);
     R("Ljava/lang/Class;", "isInstance", "(Ljava/lang/Object;)Z", class_is_instance);
@@ -282,7 +297,13 @@ void vm_register_core_natives(VM *vm)
     R("Ljava/lang/Class;", "getComponentType", "()Ljava/lang/Class;", class_get_component_type);
     R("Ljava/lang/Class;", "hashCode", "()I", class_hash_code);
     R("Ljava/lang/Class;", "getEnumConstants", "()[Ljava/lang/Object;", class_enum_constants);
-    R("Ljava/lang/Thread;", "sleep", "(J)V", thread_sleep);
+#define T(name, proto, fn) R("Ljava/lang/Thread;", name, proto, fn)
+    T("nSleep", "(J)V", thread_sleep); T("nStart", "()Z", thread_start); T("yield", "()V", thread_yield);
+    T("currentThread", "()Ljava/lang/Thread;", thread_current); T("henge_mainThread", "()Ljava/lang/Thread;", thread_main);
+    T("interrupt", "()V", thread_interrupt); T("isInterrupted", "()Z", thread_is_interrupted);
+    T("interrupted", "()Z", thread_interrupted); T("holdsLock", "(Ljava/lang/Object;)Z", thread_holds_lock);
+    T("nUncaught", "(Ljava/lang/String;)V", thread_uncaught);
+#undef T
     R("Ljava/lang/Class;", "getPrimitiveClass", "(Ljava/lang/String;)Ljava/lang/Class;", class_get_primitive);
     R("Ljava/lang/reflect/Array;", "newInstance", "(Ljava/lang/Class;I)Ljava/lang/Object;", array_new_instance1);
     R("Ljava/lang/reflect/Array;", "newInstance", "(Ljava/lang/Class;[I)Ljava/lang/Object;", array_new_instance_n);
@@ -290,6 +311,8 @@ void vm_register_core_natives(VM *vm)
     R("Ljava/lang/Class;", "forName", "(Ljava/lang/String;)Ljava/lang/Class;", class_for_name);
     vm_register_string_natives(vm);
     vm_register_number_natives(vm);
+    vm_register_buffer_natives(vm);
+    vm_register_reflect_natives(vm);
     R("Ljava/lang/System;", "arraycopy", "(Ljava/lang/Object;ILjava/lang/Object;II)V", system_arraycopy);
     R("Ljava/lang/System;", "currentTimeMillis", "()J", system_millis);
     R("Ljava/lang/System;", "nanoTime", "()J", system_nanos);

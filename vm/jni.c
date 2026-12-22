@@ -2,6 +2,7 @@
  * jni_entry.S is the only variable-signature call boundary. All VM data is protected by
  * vm_enter/vm_leave (ENTER). */
 #include "jni_internal.h"
+#include "threads.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -266,6 +267,63 @@ static void *j_GetPrimitiveArrayCritical(JNIEnv *env, jarray value, jboolean *co
 { ENTER; Object *o = array(t, value, 0); if (!o) return NULL; if (o->cls->array_kind == 'L' || o->cls->array_kind == '[') jni_fatal("expected primitive array"); if (!jni_lease(t, jni_ref(t, value), o->u.bytes, NULL)) return NULL; if (copy) *copy = JNI_FALSE; return o->u.bytes; }
 static void j_ReleasePrimitiveArrayCritical(JNIEnv *env, jarray value, void *ptr, jint mode)
 { ENTER; jni_release(t, jni_ref(t, value), ptr, mode == JNI_COMMIT); }
+
+static jint j_MonitorEnter(JNIEnv *env, jobject value)
+{ ENTER; return object(t, value) && !vm_monitor_enter(t, jni_ref(t, value)) ? JNI_OK : JNI_ERR; }
+static jint j_MonitorExit(JNIEnv *env, jobject value)
+{
+    ENTER;
+    Ref pending = t->exception; /* native code unlocks with an exception pending */
+    t->exception = 0;
+    int ok = object(t, value) && !vm_monitor_exit(t, jni_ref(t, value));
+    if (pending) t->exception = pending;
+    return ok ? JNI_OK : JNI_ERR;
+}
+
+static jobject j_NewDirectByteBuffer(JNIEnv *env, void *address, jlong capacity)
+{
+    ENTER;
+    if (!address || capacity < 0 || capacity > INT32_MAX) { vm_throw(t, "Ljava/lang/IllegalArgumentException;", "direct buffer"); return NULL; }
+    uint64_t p = (uintptr_t)address;
+    uint32_t args[3] = {(uint32_t)p, (uint32_t)(p >> 32), (uint32_t)capacity};
+    Ref r = (Ref)vm_call_static(t, "Ljava/nio/ByteBuffer;", "henge_wrap", "(JI)Ljava/nio/ByteBuffer;", args);
+    return t->exception ? NULL : jni_local(t, r);
+}
+static void *j_GetDirectBufferAddress(JNIEnv *env, jobject value)
+{ ENTER; int64_t capacity; return vm_direct_buffer(t, jni_ref(t, value), &capacity); }
+static jlong j_GetDirectBufferCapacity(JNIEnv *env, jobject value)
+{ ENTER; int64_t capacity; vm_direct_buffer(t, jni_ref(t, value), &capacity); return capacity; }
+
+/* java.lang.reflect objects hold the VM's Method or Field, which is also what JNI's ids are. */
+static jobject to_reflected(Thread *t, const char *class_name, const void *id)
+{
+    Class *c = vm_find_class(t->vm, class_name);
+    if (!id || !c || vm_init_class(t, c)) return NULL;
+    Ref r = vm_new_object(t, c);
+    if (!r) return NULL;
+    uint64_t bits = (uintptr_t)id;
+    memcpy(&vm_obj(t->vm, r)->u.words[vm_field_offset(c, "handle")], &bits, 8);
+    return jni_local(t, r);
+}
+static void *from_reflected(Thread *t, jobject value, const char *class_name)
+{
+    Object *o = object(t, value);
+    if (!o) return NULL;
+    if (!vm_instance_of(o->cls, vm_find_class(t->vm, class_name))) { vm_throw(t, "Ljava/lang/IllegalArgumentException;", o->cls->name); return NULL; }
+    return (void *)(uintptr_t)vm_wide(&o->u.words[vm_field_offset(o->cls, "handle")]);
+}
+static jobject j_ToReflectedMethod(JNIEnv *env, jclass clazz, jmethodID id, jboolean is_static)
+{
+    ENTER; (void)clazz; (void)is_static;
+    Method *m = (Method *)id;
+    return to_reflected(t, m && !strcmp(m->name, "<init>") ? "Ljava/lang/reflect/Constructor;" : "Ljava/lang/reflect/Method;", m);
+}
+static jobject j_ToReflectedField(JNIEnv *env, jclass clazz, jfieldID id, jboolean is_static)
+{ ENTER; (void)clazz; (void)is_static; return to_reflected(t, "Ljava/lang/reflect/Field;", id); }
+static jmethodID j_FromReflectedMethod(JNIEnv *env, jobject method)
+{ ENTER; return (jmethodID)from_reflected(t, method, "Ljava/lang/reflect/Executable;"); }
+static jfieldID j_FromReflectedField(JNIEnv *env, jobject field)
+{ ENTER; return (jfieldID)from_reflected(t, field, "Ljava/lang/reflect/Field;"); }
 
 /* Generated typed entry points, array/field access, and AAPCS64 variadic declarations. */
 #include "jni_generated.inc"

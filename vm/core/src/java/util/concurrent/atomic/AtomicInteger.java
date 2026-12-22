@@ -1,5 +1,6 @@
 package java.util.concurrent.atomic;
 
+/** Atomic because the VM never switches threads inside a method without loops or calls. */
 public class AtomicInteger extends Number {
     private int value;
     public AtomicInteger() {}

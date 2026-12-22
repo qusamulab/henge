@@ -117,6 +117,8 @@ test-vm: $(B)/tests/test_vm ## run Java test code on the henge-vm bytecode inter
 	$(B)/tests/test_vm vm/tests/vmtest.dex 'LVmTest;'
 	$(B)/tests/test_vm vm/tests/kttest.dex 'Lkt/KtTestKt;'
 	$(B)/tests/test_vm vm/tests/vmtest.dex 'LAndroidTest;'
+	$(B)/tests/test_vm vm/tests/vmtest.dex 'LThreadTest;'
+	$(B)/tests/test_vm vm/tests/vmtest.dex 'LReflectTest;'
 
 test-vm-ops: $(B)/tests/test_vm_ops ## check every arithmetic opcode encoding on boundary operands
 	$(B)/tests/test_vm_ops

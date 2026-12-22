@@ -6,13 +6,6 @@
 
 /* ---- references: generation-tagged tokens; everything but weak ones is pinned ---- */
 
-static size_t pin(VM *vm, Ref r)
-{
-    for (size_t i = 0; i < vm->npins; i++) if (!vm->pins[i]) { vm->pins[i] = r; return i; }
-    size_t i = vm->npins;
-    vm_pin(vm, r);
-    return i;
-}
 struct reference *jni_ref_cell(Thread *t, jobject object)
 {
     if (!object) return NULL;
@@ -44,7 +37,7 @@ jobject jni_new_ref(Thread *t, Ref object, jobjectRefType kind)
     if (!++r->generation) ++r->generation;
     r->kind = kind; r->ref = object; r->owner = t;
     r->serial = ++((struct local_env *)t->jni_env)->serial;
-    r->pin = kind == JNIWeakGlobalRefType ? SIZE_MAX : pin(t->vm, object);
+    r->pin = kind == JNIWeakGlobalRefType ? SIZE_MAX : vm_pin(t->vm, object);
     return (jobject)(uintptr_t)(((uint64_t)r->generation << 32) | (i + 1));
 }
 jobject jni_local(Thread *t, Ref object) { return jni_new_ref(t, object, JNILocalRefType); }
@@ -53,7 +46,7 @@ void jni_delete_ref(Thread *t, jobject object, jobjectRefType kind)
     struct reference *r = jni_ref_cell(t, object);
     if (!r) return;
     if (r->kind != kind) jni_fatal("wrong Delete*Ref function");
-    if (r->pin != SIZE_MAX) t->vm->pins[r->pin] = 0;
+    if (r->pin != SIZE_MAX) vm_unpin(t->vm, r->pin);
     r->kind = JNIInvalidRefType;
 }
 void vm_jni_sweep_weak(VM *vm)
@@ -80,7 +73,7 @@ void jni_drop_locals(Thread *t, uint64_t mark)
     for (size_t i = 0; i < s->nrefs; i++) {
         struct reference *r = &s->refs[i];
         if (r->kind == JNILocalRefType && r->owner == t && r->serial > mark) {
-            t->vm->pins[r->pin] = 0; r->kind = JNIInvalidRefType;
+            vm_unpin(t->vm, r->pin); r->kind = JNIInvalidRefType;
         }
     }
 }
@@ -99,7 +92,7 @@ struct lease *jni_lease(Thread *t, Ref r, const void *ptr, void *allocated)
 {
     struct lease *l = malloc(sizeof *l);
     if (!l) { free(allocated); vm_throw(t, "Ljava/lang/OutOfMemoryError;", NULL); return NULL; }
-    *l = (struct lease){ptr, allocated, r, pin(t->vm, r), jni_state(t->vm)->leases};
+    *l = (struct lease){ptr, allocated, r, vm_pin(t->vm, r), jni_state(t->vm)->leases};
     jni_state(t->vm)->leases = l;
     return l;
 }
@@ -110,5 +103,5 @@ void jni_release(Thread *t, Ref r, const void *ptr, int keep)
     if (!*link) jni_fatal("release of unacquired string/array contents");
     if (keep) return;
     struct lease *l = *link; *link = l->next;
-    t->vm->pins[l->pin] = 0; free(l->allocated); free(l);
+    vm_unpin(t->vm, l->pin); free(l->allocated); free(l);
 }

@@ -776,65 +776,6 @@ static jclass j_DefineClass(JNIEnv* env, const char* p1, jobject p2, const jbyte
     vm_throw(t, "Ljava/lang/UnsupportedOperationException;", "JNI DefineClass");
     return 0;
 }
-static jmethodID j_FromReflectedMethod(JNIEnv* env, jobject p1) {
-    ENTER;
-    (void)p1;
-    vm_throw(t, "Ljava/lang/UnsupportedOperationException;", "JNI FromReflectedMethod");
-    return 0;
-}
-static jfieldID j_FromReflectedField(JNIEnv* env, jobject p1) {
-    ENTER;
-    (void)p1;
-    vm_throw(t, "Ljava/lang/UnsupportedOperationException;", "JNI FromReflectedField");
-    return 0;
-}
-static jobject j_ToReflectedMethod(JNIEnv* env, jclass p1, jmethodID p2, jboolean p3) {
-    ENTER;
-    (void)p1;
-    (void)p2;
-    (void)p3;
-    vm_throw(t, "Ljava/lang/UnsupportedOperationException;", "JNI ToReflectedMethod");
-    return 0;
-}
-static jobject j_ToReflectedField(JNIEnv* env, jclass p1, jfieldID p2, jboolean p3) {
-    ENTER;
-    (void)p1;
-    (void)p2;
-    (void)p3;
-    vm_throw(t, "Ljava/lang/UnsupportedOperationException;", "JNI ToReflectedField");
-    return 0;
-}
-static jint j_MonitorEnter(JNIEnv* env, jobject p1) {
-    ENTER;
-    (void)p1;
-    vm_throw(t, "Ljava/lang/UnsupportedOperationException;", "JNI MonitorEnter");
-    return JNI_ERR;
-}
-static jint j_MonitorExit(JNIEnv* env, jobject p1) {
-    ENTER;
-    (void)p1;
-    vm_throw(t, "Ljava/lang/UnsupportedOperationException;", "JNI MonitorExit");
-    return JNI_ERR;
-}
-static jobject j_NewDirectByteBuffer(JNIEnv* env, void* p1, jlong p2) {
-    ENTER;
-    (void)p1;
-    (void)p2;
-    vm_throw(t, "Ljava/lang/UnsupportedOperationException;", "JNI NewDirectByteBuffer");
-    return 0;
-}
-static void* j_GetDirectBufferAddress(JNIEnv* env, jobject p1) {
-    ENTER;
-    (void)p1;
-    vm_throw(t, "Ljava/lang/UnsupportedOperationException;", "JNI GetDirectBufferAddress");
-    return 0;
-}
-static jlong j_GetDirectBufferCapacity(JNIEnv* env, jobject p1) {
-    ENTER;
-    (void)p1;
-    vm_throw(t, "Ljava/lang/UnsupportedOperationException;", "JNI GetDirectBufferCapacity");
-    return 0;
-}
 static jint abi_GetVersion(uint64_t p0) {
     return j_GetVersion((JNIEnv *)p0);
 }

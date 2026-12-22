@@ -2,7 +2,7 @@ package java.lang;
 
 import java.lang.String;
 
-public class ClassNotFoundException extends Exception {
+public class ClassNotFoundException extends ReflectiveOperationException {
     public ClassNotFoundException() { super(); }
     public ClassNotFoundException(String message) { super(message); }
     public ClassNotFoundException(String message, Throwable cause) { super(message, cause); }
