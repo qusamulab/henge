@@ -17,11 +17,12 @@ public class GLSurfaceView extends SurfaceView {
 
     private Renderer renderer;
     private int renderMode = RENDERMODE_CONTINUOUSLY;
-    private boolean dirty = true;
+    private volatile boolean dirty = true;
     private final ArrayList<Runnable> events = new ArrayList<Runnable>();
     public int henge_glVersion = 2;
 
-    public GLSurfaceView(android.content.Context c) {}
+    public GLSurfaceView(android.content.Context c) { super(c); }
+    public GLSurfaceView(android.content.Context c, android.util.AttributeSet attrs) { super(c); }
 
     public void setEGLContextClientVersion(int v) { henge_glVersion = v; }
     public void setEGLConfigChooser(boolean needDepth) {}
@@ -33,14 +34,15 @@ public class GLSurfaceView extends SurfaceView {
     public void requestRender() { dirty = true; }
     public void onPause() {}
     public void onResume() {}
-    public void queueEvent(Runnable r) { events.add(r); }
+    public void queueEvent(Runnable r) { synchronized (events) { events.add(r); } }
 
     // host side
-    public final void henge_surfaceCreated() { if (renderer != null) renderer.onSurfaceCreated(null, new EGLConfig()); }
-    public final void henge_surfaceChanged(int w, int h) { henge_width = w; henge_height = h; if (renderer != null) renderer.onSurfaceChanged(null, w, h); }
+    public void henge_surfaceCreated() { super.henge_surfaceCreated(); if (renderer != null) renderer.onSurfaceCreated(null, new EGLConfig()); }
+    public void henge_surfaceChanged(int w, int h) { super.henge_surfaceChanged(w, h); if (renderer != null) renderer.onSurfaceChanged(null, w, h); }
 
+    private Runnable nextEvent() { synchronized (events) { return events.isEmpty() ? null : events.remove(0); } }
     public final boolean henge_drawFrame() {
-        while (!events.isEmpty()) events.remove(0).run();
+        for (Runnable r; (r = nextEvent()) != null; ) r.run();
         if (renderMode == RENDERMODE_WHEN_DIRTY && !dirty) return false;
         dirty = false;
         if (renderer != null) renderer.onDrawFrame(null);

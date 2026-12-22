@@ -1,10 +1,10 @@
 # ---- tests (macOS) ----
-VM_TESTS := test_vm test_vm_lifecycle test_jni test_vm_jni_host
+VM_TESTS := test_vm test_vm_ops test_vm_lifecycle test_vm_host test_jni test_vm_jni_host
 APK_TESTS := test_apk test_apk_index
 TESTS := $(VM_TESTS) $(APK_TESTS) test_layout test_m1 test_patch test_dl test_scope \
          test_shim test_cxx test_activity test_gl test_library test_files test_runtime_features
 TEST_TARGETS := test-layout test-m1 test-patch test-dl test-scope test-shim test-cxx test-activity \
-                test-vm test-vm-lifecycle test-jni test-vm-jni-host test-apk test-library \
+                test-vm test-vm-ops test-vm-lifecycle test-vm-host test-jni test-vm-jni-host test-apk test-library \
                 test-gl test-files test-runtime-features test-generated test-sign
 
 .PHONY: tests test $(TEST_TARGETS)
@@ -87,6 +87,9 @@ test-gl: $(B)/tests/test_gl $(B)/tests/libgl.dylib ## Android to Darwin GLES ABI
 test-jni: $(B)/tests/test_jni $(B)/tests/libjnitest.dylib $(B)/tests/libjnifail.dylib ## native/Java JNI round trips, references and thread attachment
 	$(B)/tests/test_jni $(B)/tests vm/tests/vmtest.dex
 
+test-vm-host: $(B)/tests/test_vm_host $(B)/samples/host.apk ## Activity lifecycle, EGL surface, resize and touches through the VM host
+	$(B)/tests/test_vm_host $(B)/samples/host.apk
+
 test-vm-jni-host: $(B)/tests/test_vm_jni_host $(B)/samples/jni.apk $(B)/tests/libjnitest.dylib ## APK Java launcher through JNI and lifecycle on macOS
 	$(B)/tests/test_vm_jni_host $(B)/samples/jni.apk $(B)/tests
 
@@ -114,6 +117,11 @@ test-vm: $(B)/tests/test_vm ## run Java test code on the henge-vm bytecode inter
 	$(B)/tests/test_vm vm/tests/vmtest.dex 'LVmTest;'
 	$(B)/tests/test_vm vm/tests/kttest.dex 'Lkt/KtTestKt;'
 	$(B)/tests/test_vm vm/tests/vmtest.dex 'LAndroidTest;'
+	$(B)/tests/test_vm vm/tests/vmtest.dex 'LThreadTest;'
+	$(B)/tests/test_vm vm/tests/vmtest.dex 'LReflectTest;'
+
+test-vm-ops: $(B)/tests/test_vm_ops ## check every arithmetic opcode encoding on boundary operands
+	$(B)/tests/test_vm_ops
 
 test-vm-lifecycle: $(B)/tests/test_vm_lifecycle $(B)/samples/sample.apk ## check VM restart, GC accounting and failed-start cleanup
 	$(B)/tests/test_vm_lifecycle $(B)/samples/sample.apk

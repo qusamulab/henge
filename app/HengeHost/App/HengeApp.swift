@@ -33,6 +33,12 @@ struct HengeApp: App {
                     let display = UserDefaults.standard.bool(forKey: "display")
                     converter.run(apk: library.directory.appendingPathComponent(name),
                                   stopAfter: seconds > 0 ? seconds : (display ? nil : 1), display: display)
+                    // `-backAfter SECONDS` presses Back, to script what the button on the game screen does.
+                    let back = UserDefaults.standard.double(forKey: "backAfter")
+                    if back > 0 {
+                        try? await Task.sleep(for: .seconds(back))
+                        converter.pressBack()
+                    }
                 }
         }
     }

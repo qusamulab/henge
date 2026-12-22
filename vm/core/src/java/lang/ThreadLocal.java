@@ -1,10 +1,21 @@
 package java.lang;
 
+import java.util.HashMap;
+
 public class ThreadLocal<T> {
-    private T value;
-    private boolean set;
     protected T initialValue() { return null; }
-    public T get() { if (!set) { value = initialValue(); set = true; } return value; }
-    public void set(T v) { value = v; set = true; }
-    public void remove() { set = false; value = null; }
+
+    private static HashMap<ThreadLocal<?>, java.lang.Object> locals() {
+        Thread t = Thread.currentThread();
+        if (t.locals == null) t.locals = new HashMap<ThreadLocal<?>, java.lang.Object>();
+        return t.locals;
+    }
+
+    public T get() {
+        HashMap<ThreadLocal<?>, java.lang.Object> m = locals();
+        if (!m.containsKey(this)) m.put(this, initialValue());
+        return (T) m.get(this);
+    }
+    public void set(T v) { locals().put(this, v); }
+    public void remove() { locals().remove(this); }
 }

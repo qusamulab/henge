@@ -35,6 +35,7 @@ final class ConvertRunner: ObservableObject {
     /// True while a game screen is up (the run was started with `display`).
     @Published private(set) var presenting = false
     private var autoStop: Task<Void, Never>?
+    private var finishWatch: Task<Void, Never>?
 
     func refreshProcessState() { requiresRestart = henge_guest_started() != 0 }
 
@@ -79,7 +80,7 @@ final class ConvertRunner: ObservableObject {
             state = .awaitingSurface(launch)
             presenting = true
         case .active(let guest):
-            state = .active(guest)
+            activate(guest)
             if let stopAfter {
                 autoStop = Task { [weak self] in
                     try? await Task.sleep(nanoseconds: UInt64(stopAfter * 1e9))
@@ -100,12 +101,25 @@ final class ConvertRunner: ObservableObject {
                     try launch.start(on: surface)
                 }.value
                 append("PASS  \(guest.startMessage(on: surface))", failed: false)
-                state = .active(guest)
+                activate(guest)
             } catch {
                 append("FAIL  \(error.localizedDescription)", failed: true)
                 presenting = false
                 finish()
             }
+        }
+    }
+
+    /// Closes the game screen when the guest finishes by itself.
+    private func activate(_ guest: RunningGuest) {
+        state = .active(guest)
+        finishWatch = Task { [weak self] in
+            while !guest.hasFinished {
+                do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+            }
+            guard !Task.isCancelled, let self else { return }
+            append("note  the app finished", failed: false)
+            stop()
         }
     }
 
@@ -119,6 +133,16 @@ final class ConvertRunner: ObservableObject {
         guest.touch(phase, id: id, x: x, y: y)
     }
 
+    func key(_ code: Int32, down: Bool) {
+        guard case .active(let guest) = state else { return }
+        guest.key(code, down: down)
+    }
+
+    func pressBack() {
+        key(HENGE_KEY_BACK, down: true)
+        key(HENGE_KEY_BACK, down: false)
+    }
+
     func stop() {
         switch state {
         case .awaitingSurface:
@@ -130,6 +154,8 @@ final class ConvertRunner: ObservableObject {
             presenting = false
             autoStop?.cancel()
             autoStop = nil
+            finishWatch?.cancel()
+            finishWatch = nil
             Task {
                 await Task.detached(priority: .userInitiated) { guest.stop() }.value
                 append("PASS  guest stopped (onDestroy returned)", failed: false)

@@ -1,23 +1,26 @@
 package java.nio;
 
 public class IntBuffer extends Buffer {
-    IntBuffer(byte[] hb, int off, int cap) { super(hb, off, 2, cap); }
+    private IntBuffer(int[] a, int off, int len) { super(a, 0, 0, 2, a.length, false); limit(off + len); position(off); }
+    IntBuffer(Buffer b, int from, int cap) { super(b, from, 2, cap); }
 
-    public static IntBuffer allocate(int n) { return new IntBuffer(new byte[n * 4], 0, n); }
-    public static IntBuffer wrap(int[] a) { IntBuffer b = allocate(a.length); b.put(a); b.rewind(); return b; }
+    public static IntBuffer allocate(int n) { return new IntBuffer(new int[n], 0, n); }
+    public static IntBuffer wrap(int[] a) { return new IntBuffer(a, 0, a.length); }
+    public static IntBuffer wrap(int[] a, int off, int len) { return new IntBuffer(a, off, len); }
 
+    public IntBuffer slice() { return new IntBuffer(this, position << 2, remaining()); }
+    public IntBuffer duplicate() { IntBuffer b = new IntBuffer(this, 0, capacity); b.limit(limit); b.position(position); return b; }
+    public ByteOrder order() { return big ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN; }
+    public boolean hasArray() { return hb instanceof int[]; }
+    public int[] array() { if (!hasArray()) throw new UnsupportedOperationException(); return (int[]) hb; }
 
-    public int get(int i) {
-        int o = byteOffset + (check(i) << 2);
-        return (hb[o] & 0xff) | (hb[o + 1] & 0xff) << 8 | (hb[o + 2] & 0xff) << 16 | (hb[o + 3] & 0xff) << 24;
-    }
-    public int get() { int v = get(position); position++; return v; }
-    public IntBuffer put(int i, int v) {
-        int o = byteOffset + (check(i) << 2);
-        hb[o] = (byte) v; hb[o + 1] = (byte) (v >> 8); hb[o + 2] = (byte) (v >> 16); hb[o + 3] = (byte) (v >> 24);
-        return this;
-    }
-    public IntBuffer put(int v) { put(next(), v); return this; }
-    public IntBuffer put(int[] a) { for (int i = 0; i < a.length; i++) put(a[i]); return this; }
-    public int[] array() { int[] a = new int[capacity]; for (int i = 0; i < capacity; i++) a[i] = get(i); return a; }
+    public int get() { return (int) load(take(1), 4); }
+    public int get(int i) { return (int) load(at(i, 1), 4); }
+    public IntBuffer put(int v) { store(room(1), 4, v); return this; }
+    public IntBuffer put(int i, int v) { store(at(i, 1), 4, v); return this; }
+    public IntBuffer get(int[] a) { return get(a, 0, a.length); }
+    public IntBuffer get(int[] a, int off, int len) { ByteBuffer.range(a.length, off, len); read(take(len), a, off, len); return this; }
+    public IntBuffer put(int[] a) { return put(a, 0, a.length); }
+    public IntBuffer put(int[] a, int off, int len) { ByteBuffer.range(a.length, off, len); write(room(len), a, off, len); return this; }
+    public IntBuffer put(IntBuffer src) { super.put(src); return this; }
 }

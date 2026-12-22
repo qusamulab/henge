@@ -1,6 +1,8 @@
 /* Private interfaces shared by the runtime's translation units (not installed).
  *
- *   linker/    image discovery, dynamic-section parsing, DT_NEEDED, initializers, henge_link
+ *   linker/    image discovery (image.c) and libdl (dl.c)
+ *     linker.c dynamic-section parsing, DT_NEEDED, initializers, henge_link
+ *     library.c library names, search path, on-demand ELF conversion, henge_load
  *     reloc.c  RELA / JMPREL / RELR application
  *     symbols.c hash-table symbol lookup, henge_dlsym, global resolution
  *   thread.c   thread pointer for patched tpidr_el0 reads, ELF TLS (TLSDESC)
@@ -54,11 +56,11 @@ extern henge_image *hr_images;
 void hr_lock(void);
 void hr_unlock(void);
 
-/* linker.c: dlopen + link by path or soname (caller holds hr_lock). */
+/* library.c: dlopen + link by path or soname (caller holds hr_lock). */
 henge_image *hr_load_locked(const char *name, char *err, size_t errlen);
 /* Nonzero if `name` (e.g. "libm.so") is a system library backed by the shim. */
 int hr_is_system_lib(const char *name);
-/* The linked image containing addr, or NULL. */
+/* linker.c: the linked image containing addr, or NULL. */
 henge_image *hr_image_for_addr(uintptr_t addr);
 void hr_crash_register(const henge_image *image);
 void hr_crash_missing(const char *name);

@@ -94,377 +94,382 @@
     {
       "name": "AConfiguration_delete",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/configuration.c"
     },
     {
       "name": "AConfiguration_fromAssetManager",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/configuration.c"
     },
     {
       "name": "AConfiguration_getCountry",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/configuration.c"
     },
     {
       "name": "AConfiguration_getDensity",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/configuration.c"
     },
     {
       "name": "AConfiguration_getKeyboard",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/configuration.c"
     },
     {
       "name": "AConfiguration_getKeysHidden",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/configuration.c"
     },
     {
       "name": "AConfiguration_getLanguage",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/configuration.c"
     },
     {
       "name": "AConfiguration_getMcc",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/configuration.c"
     },
     {
       "name": "AConfiguration_getMnc",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/configuration.c"
     },
     {
       "name": "AConfiguration_getNavHidden",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/configuration.c"
     },
     {
       "name": "AConfiguration_getNavigation",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/configuration.c"
     },
     {
       "name": "AConfiguration_getOrientation",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/configuration.c"
     },
     {
       "name": "AConfiguration_getScreenLong",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/configuration.c"
     },
     {
       "name": "AConfiguration_getScreenSize",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/configuration.c"
     },
     {
       "name": "AConfiguration_getSdkVersion",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/configuration.c"
     },
     {
       "name": "AConfiguration_getTouchscreen",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/configuration.c"
     },
     {
       "name": "AConfiguration_getUiModeNight",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/configuration.c"
     },
     {
       "name": "AConfiguration_getUiModeType",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/configuration.c"
     },
     {
       "name": "AConfiguration_new",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/configuration.c"
     },
     {
       "name": "AInputEvent_getDeviceId",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AInputEvent_getSource",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AInputEvent_getType",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AInputQueue_attachLooper",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AInputQueue_detachLooper",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AInputQueue_finishEvent",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AInputQueue_getEvent",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AInputQueue_hasEvents",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AInputQueue_preDispatchEvent",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AKeyEvent_getAction",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AKeyEvent_getDownTime",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AKeyEvent_getEventTime",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AKeyEvent_getFlags",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AKeyEvent_getKeyCode",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AKeyEvent_getMetaState",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AKeyEvent_getRepeatCount",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AKeyEvent_getScanCode",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "ALooper_acquire",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/looper.c"
     },
     {
       "name": "ALooper_addFd",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/looper.c"
     },
     {
       "name": "ALooper_forThread",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/looper.c"
     },
     {
       "name": "ALooper_pollAll",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/looper.c"
     },
     {
       "name": "ALooper_pollOnce",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/looper.c"
     },
     {
       "name": "ALooper_prepare",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/looper.c"
     },
     {
       "name": "ALooper_release",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/looper.c"
     },
     {
       "name": "ALooper_removeFd",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/looper.c"
     },
     {
       "name": "ALooper_wake",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/looper.c"
     },
     {
       "name": "AMotionEvent_getAction",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AMotionEvent_getButtonState",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AMotionEvent_getDownTime",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AMotionEvent_getEdgeFlags",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AMotionEvent_getEventTime",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AMotionEvent_getFlags",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AMotionEvent_getHistorySize",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AMotionEvent_getMetaState",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AMotionEvent_getPointerCount",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AMotionEvent_getPointerId",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AMotionEvent_getPressure",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AMotionEvent_getRawX",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AMotionEvent_getRawY",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AMotionEvent_getSize",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AMotionEvent_getToolType",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AMotionEvent_getX",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AMotionEvent_getXOffset",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AMotionEvent_getY",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "AMotionEvent_getYOffset",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/input.c"
     },
     {
       "name": "ANativeActivity_finish",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/window.c"
     },
     {
       "name": "ANativeActivity_setWindowFlags",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/window.c"
     },
     {
       "name": "ANativeActivity_setWindowFormat",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/window.c"
     },
     {
       "name": "ANativeWindow_acquire",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/window.c"
+    },
+    {
+      "name": "ANativeWindow_fromSurface",
+      "category": "handwritten",
+      "source": "runtime/android/window.c"
     },
     {
       "name": "ANativeWindow_getFormat",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/window.c"
     },
     {
       "name": "ANativeWindow_getHeight",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/window.c"
     },
     {
       "name": "ANativeWindow_getWidth",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/window.c"
     },
     {
       "name": "ANativeWindow_release",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/window.c"
     },
     {
       "name": "ANativeWindow_setBuffersGeometry",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/window.c"
     },
     {
       "name": "__android_log_print",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/log.c"
     },
     {
       "name": "__android_log_write",
       "category": "handwritten",
-      "source": "runtime/android/shim_android.c"
+      "source": "runtime/android/log.c"
     },
     {
       "name": "__ctype_get_mb_cur_max",

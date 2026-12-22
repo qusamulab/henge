@@ -47,22 +47,6 @@ NATIVE(asset_read)
 /* ---- OpenGL ES ---- */
 
 /* pointer to the data a java.nio.Buffer view currently points at */
-static void *buffer_ptr(Thread *t, Ref buffer)
-{
-    static uint32_t f_hb = UINT32_MAX - 1, f_off, f_shift, f_pos;
-    if (!buffer) return NULL;
-    Object *b = obj(t, buffer);
-    if (f_hb == UINT32_MAX - 1) {
-        f_hb = vm_field_offset(b->cls, "hb");
-        f_off = vm_field_offset(b->cls, "byteOffset");
-        f_shift = vm_field_offset(b->cls, "elemShift");
-        f_pos = vm_field_offset(b->cls, "position");
-    }
-    Object *arr = obj(t, b->u.words[f_hb]);
-    if (!arr) return NULL;
-    return arr->u.bytes + b->u.words[f_off] + ((size_t)b->u.words[f_pos] << b->u.words[f_shift]);
-}
-
 static int32_t *int_array(Thread *t, Ref r, uint32_t off) { Object *o = obj(t, r); return o ? (int32_t *)o->u.bytes + off : NULL; }
 static float *float_array(Thread *t, Ref r, uint32_t off) { Object *o = obj(t, r); return o ? (float *)o->u.bytes + off : NULL; }
 
@@ -109,7 +93,7 @@ NATIVE(gl_uniform_matrix4fv_arr)
 NATIVE(gl_uniform_matrix4fv_buf)
 {
     FN(p, "glUniformMatrix4fv");
-    ((void (*)(int, int, int, const void *))p)((int)a[0], (int)a[1], (int)(a[2] & 0xff), buffer_ptr(t, a[3]));
+    ((void (*)(int, int, int, const void *))p)((int)a[0], (int)a[1], (int)(a[2] & 0xff), vm_buffer_position(t, a[3]));
     return 0;
 }
 
@@ -208,7 +192,7 @@ NATIVE(gl_vertex_attrib_pointer_off)
 NATIVE(gl_vertex_attrib_pointer_buf)
 {
     FN(p, "glVertexAttribPointer");
-    ((void (*)(int, int, int, int, int, const void *))p)((int)a[0], (int)a[1], (int)a[2], (int)(a[3] & 0xff), (int)a[4], buffer_ptr(t, a[5]));
+    ((void (*)(int, int, int, int, int, const void *))p)((int)a[0], (int)a[1], (int)a[2], (int)(a[3] & 0xff), (int)a[4], vm_buffer_position(t, a[5]));
     return 0;
 }
 
@@ -223,7 +207,7 @@ NATIVE(gl_draw_elements_off)
 NATIVE(gl_draw_elements_buf)
 {
     FN(p, "glDrawElements");
-    ((void (*)(int, int, int, const void *))p)((int)a[0], (int)a[1], (int)a[2], buffer_ptr(t, a[3]));
+    ((void (*)(int, int, int, const void *))p)((int)a[0], (int)a[1], (int)a[2], vm_buffer_position(t, a[3]));
     return 0;
 }
 
@@ -234,35 +218,35 @@ GL_GEN(gl_delete_buffers, "glDeleteBuffers") GL_GEN(gl_delete_textures, "glDelet
 NATIVE(gl_buffer_data)
 {
     FN(p, "glBufferData");
-    ((void (*)(int, long, const void *, int))p)((int)a[0], (long)(int)a[1], buffer_ptr(t, a[2]), (int)a[3]);
+    ((void (*)(int, long, const void *, int))p)((int)a[0], (long)(int)a[1], vm_buffer_position(t, a[2]), (int)a[3]);
     return 0;
 }
 
 NATIVE(gl_buffer_sub_data)
 {
     FN(p, "glBufferSubData");
-    ((void (*)(int, long, long, const void *))p)((int)a[0], (long)(int)a[1], (long)(int)a[2], buffer_ptr(t, a[3]));
+    ((void (*)(int, long, long, const void *))p)((int)a[0], (long)(int)a[1], (long)(int)a[2], vm_buffer_position(t, a[3]));
     return 0;
 }
 
 NATIVE(gl_tex_image2d)
 {
     FN(p, "glTexImage2D");
-    ((void (*)(int, int, int, int, int, int, int, int, const void *))p)((int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4], (int)a[5], (int)a[6], (int)a[7], buffer_ptr(t, a[8]));
+    ((void (*)(int, int, int, int, int, int, int, int, const void *))p)((int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4], (int)a[5], (int)a[6], (int)a[7], vm_buffer_position(t, a[8]));
     return 0;
 }
 
 NATIVE(gl_tex_sub_image2d)
 {
     FN(p, "glTexSubImage2D");
-    ((void (*)(int, int, int, int, int, int, int, int, const void *))p)((int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4], (int)a[5], (int)a[6], (int)a[7], buffer_ptr(t, a[8]));
+    ((void (*)(int, int, int, int, int, int, int, int, const void *))p)((int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4], (int)a[5], (int)a[6], (int)a[7], vm_buffer_position(t, a[8]));
     return 0;
 }
 
 NATIVE(gl_read_pixels)
 {
     FN(p, "glReadPixels");
-    ((void (*)(int, int, int, int, int, int, void *))p)((int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4], (int)a[5], buffer_ptr(t, a[6]));
+    ((void (*)(int, int, int, int, int, int, void *))p)((int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4], (int)a[5], vm_buffer_position(t, a[6]));
     return 0;
 }
 
@@ -300,7 +284,9 @@ static uint64_t audio_write(Thread *t, uint32_t *a, size_t elem)
     void *g = henge_shim_lookup("AAudioStream_getChannelCount");
     int ch = g ? ((int (*)(void *))g)((void *)(uintptr_t)vm_wide(a)) : 1;
     int frames = n / (ch ? ch : 1);
+    unsigned depth = vm_suspend(t); /* blocks until there is room; the array is rooted and never moves */
     int done = ((int (*)(void *, const void *, int, long long))f)((void *)(uintptr_t)vm_wide(a), arr->u.bytes + (size_t)off * elem, frames, 1000000000LL);
+    vm_resume(t, depth);
     return (uint32_t)(done * ch);
 }
 

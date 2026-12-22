@@ -4,12 +4,12 @@ extern jobject j_CallObjectMethod(JNIEnv * env, jobject receiver, jmethodID id, 
 jobject j_CallObjectMethodA(JNIEnv * env, jobject receiver, jmethodID id, const jvalue * args) {
     ENTER;
     uint64_t bits = call_method(t, receiver, id, args, NULL, 0);
-    return local(t, (Ref)bits);
+    return jni_local(t, (Ref)bits);
 }
 jobject j_CallObjectMethodV(JNIEnv * env, jobject receiver, jmethodID id, va_list args) {
     ENTER;
     uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 0);
-    return local(t, (Ref)bits);
+    return jni_local(t, (Ref)bits);
 }
 extern jboolean j_CallBooleanMethod(JNIEnv * env, jobject receiver, jmethodID id, ...);
 jboolean j_CallBooleanMethodA(JNIEnv * env, jobject receiver, jmethodID id, const jvalue * args) {
@@ -113,13 +113,13 @@ jobject j_CallNonvirtualObjectMethodA(JNIEnv * env, jobject receiver, jclass cla
     ENTER;
     (void)clazz;
     uint64_t bits = call_method(t, receiver, id, args, NULL, 1);
-    return local(t, (Ref)bits);
+    return jni_local(t, (Ref)bits);
 }
 jobject j_CallNonvirtualObjectMethodV(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, va_list args) {
     ENTER;
     (void)clazz;
     uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 1);
-    return local(t, (Ref)bits);
+    return jni_local(t, (Ref)bits);
 }
 extern jboolean j_CallNonvirtualBooleanMethod(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, ...);
 jboolean j_CallNonvirtualBooleanMethodA(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, const jvalue * args) {
@@ -240,12 +240,12 @@ extern jobject j_CallStaticObjectMethod(JNIEnv * env, jclass receiver, jmethodID
 jobject j_CallStaticObjectMethodA(JNIEnv * env, jclass receiver, jmethodID id, const jvalue * args) {
     ENTER;
     uint64_t bits = call_method(t, receiver, id, args, NULL, 2);
-    return local(t, (Ref)bits);
+    return jni_local(t, (Ref)bits);
 }
 jobject j_CallStaticObjectMethodV(JNIEnv * env, jclass receiver, jmethodID id, va_list args) {
     ENTER;
     uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 2);
-    return local(t, (Ref)bits);
+    return jni_local(t, (Ref)bits);
 }
 extern jboolean j_CallStaticBooleanMethod(JNIEnv * env, jclass receiver, jmethodID id, ...);
 jboolean j_CallStaticBooleanMethodA(JNIEnv * env, jclass receiver, jmethodID id, const jvalue * args) {
@@ -363,25 +363,25 @@ static jobject j_GetObjectField(JNIEnv *env, jobject value, jfieldID id) {
     ENTER;
     uint32_t *p = field_address(t, value, id, 0);
     uint64_t bits = p ? *p : 0;
-    return local(t, (Ref)bits);
+    return jni_local(t, (Ref)bits);
 }
 static void j_SetObjectField(JNIEnv *env, jobject value, jfieldID id, jobject item) {
     ENTER;
     uint32_t *p = field_address(t, value, id, 0);
     if (!p) return;
-    *p = (uint32_t)ref(t, item);
+    *p = (uint32_t)jni_ref(t, item);
 }
 static jobject j_GetStaticObjectField(JNIEnv *env, jclass value, jfieldID id) {
     ENTER;
     uint32_t *p = field_address(t, value, id, 1);
     uint64_t bits = p ? *p : 0;
-    return local(t, (Ref)bits);
+    return jni_local(t, (Ref)bits);
 }
 static void j_SetStaticObjectField(JNIEnv *env, jclass value, jfieldID id, jobject item) {
     ENTER;
     uint32_t *p = field_address(t, value, id, 1);
     if (!p) return;
-    *p = (uint32_t)ref(t, item);
+    *p = (uint32_t)jni_ref(t, item);
 }
 static jboolean j_GetBooleanField(JNIEnv *env, jobject value, jfieldID id) {
     ENTER;
@@ -410,7 +410,7 @@ static void j_SetStaticBooleanField(JNIEnv *env, jclass value, jfieldID id, jboo
 static jbooleanArray j_NewBooleanArray(JNIEnv *env, jsize n) {
     ENTER;
     if (n < 0) { vm_throw(t, "Ljava/lang/NegativeArraySizeException;", NULL); return NULL; }
-    return (jbooleanArray)local(t, vm_new_array(t, vm_array_class(t->vm, "[Z"), (uint32_t)n));
+    return (jbooleanArray)jni_local(t, vm_new_array(t, vm_array_class(t->vm, "[Z"), (uint32_t)n));
 }
 static jboolean *j_GetBooleanArrayElements(JNIEnv *env, jbooleanArray value, jboolean *copy) {
     ENTER;
@@ -419,7 +419,7 @@ static jboolean *j_GetBooleanArrayElements(JNIEnv *env, jbooleanArray value, jbo
 }
 static void j_ReleaseBooleanArrayElements(JNIEnv *env, jbooleanArray value, jboolean *ptr, jint mode) {
     ENTER;
-    if (array(t, value, 'Z')) release(t, ref(t, value), ptr, mode == JNI_COMMIT);
+    if (array(t, value, 'Z')) jni_release(t, jni_ref(t, value), ptr, mode == JNI_COMMIT);
 }
 static void j_GetBooleanArrayRegion(JNIEnv *env, jbooleanArray value, jsize start, jsize n, jboolean *out) {
     ENTER;
@@ -458,7 +458,7 @@ static void j_SetStaticByteField(JNIEnv *env, jclass value, jfieldID id, jbyte i
 static jbyteArray j_NewByteArray(JNIEnv *env, jsize n) {
     ENTER;
     if (n < 0) { vm_throw(t, "Ljava/lang/NegativeArraySizeException;", NULL); return NULL; }
-    return (jbyteArray)local(t, vm_new_array(t, vm_array_class(t->vm, "[B"), (uint32_t)n));
+    return (jbyteArray)jni_local(t, vm_new_array(t, vm_array_class(t->vm, "[B"), (uint32_t)n));
 }
 static jbyte *j_GetByteArrayElements(JNIEnv *env, jbyteArray value, jboolean *copy) {
     ENTER;
@@ -467,7 +467,7 @@ static jbyte *j_GetByteArrayElements(JNIEnv *env, jbyteArray value, jboolean *co
 }
 static void j_ReleaseByteArrayElements(JNIEnv *env, jbyteArray value, jbyte *ptr, jint mode) {
     ENTER;
-    if (array(t, value, 'B')) release(t, ref(t, value), ptr, mode == JNI_COMMIT);
+    if (array(t, value, 'B')) jni_release(t, jni_ref(t, value), ptr, mode == JNI_COMMIT);
 }
 static void j_GetByteArrayRegion(JNIEnv *env, jbyteArray value, jsize start, jsize n, jbyte *out) {
     ENTER;
@@ -506,7 +506,7 @@ static void j_SetStaticCharField(JNIEnv *env, jclass value, jfieldID id, jchar i
 static jcharArray j_NewCharArray(JNIEnv *env, jsize n) {
     ENTER;
     if (n < 0) { vm_throw(t, "Ljava/lang/NegativeArraySizeException;", NULL); return NULL; }
-    return (jcharArray)local(t, vm_new_array(t, vm_array_class(t->vm, "[C"), (uint32_t)n));
+    return (jcharArray)jni_local(t, vm_new_array(t, vm_array_class(t->vm, "[C"), (uint32_t)n));
 }
 static jchar *j_GetCharArrayElements(JNIEnv *env, jcharArray value, jboolean *copy) {
     ENTER;
@@ -515,7 +515,7 @@ static jchar *j_GetCharArrayElements(JNIEnv *env, jcharArray value, jboolean *co
 }
 static void j_ReleaseCharArrayElements(JNIEnv *env, jcharArray value, jchar *ptr, jint mode) {
     ENTER;
-    if (array(t, value, 'C')) release(t, ref(t, value), ptr, mode == JNI_COMMIT);
+    if (array(t, value, 'C')) jni_release(t, jni_ref(t, value), ptr, mode == JNI_COMMIT);
 }
 static void j_GetCharArrayRegion(JNIEnv *env, jcharArray value, jsize start, jsize n, jchar *out) {
     ENTER;
@@ -554,7 +554,7 @@ static void j_SetStaticShortField(JNIEnv *env, jclass value, jfieldID id, jshort
 static jshortArray j_NewShortArray(JNIEnv *env, jsize n) {
     ENTER;
     if (n < 0) { vm_throw(t, "Ljava/lang/NegativeArraySizeException;", NULL); return NULL; }
-    return (jshortArray)local(t, vm_new_array(t, vm_array_class(t->vm, "[S"), (uint32_t)n));
+    return (jshortArray)jni_local(t, vm_new_array(t, vm_array_class(t->vm, "[S"), (uint32_t)n));
 }
 static jshort *j_GetShortArrayElements(JNIEnv *env, jshortArray value, jboolean *copy) {
     ENTER;
@@ -563,7 +563,7 @@ static jshort *j_GetShortArrayElements(JNIEnv *env, jshortArray value, jboolean 
 }
 static void j_ReleaseShortArrayElements(JNIEnv *env, jshortArray value, jshort *ptr, jint mode) {
     ENTER;
-    if (array(t, value, 'S')) release(t, ref(t, value), ptr, mode == JNI_COMMIT);
+    if (array(t, value, 'S')) jni_release(t, jni_ref(t, value), ptr, mode == JNI_COMMIT);
 }
 static void j_GetShortArrayRegion(JNIEnv *env, jshortArray value, jsize start, jsize n, jshort *out) {
     ENTER;
@@ -602,7 +602,7 @@ static void j_SetStaticIntField(JNIEnv *env, jclass value, jfieldID id, jint ite
 static jintArray j_NewIntArray(JNIEnv *env, jsize n) {
     ENTER;
     if (n < 0) { vm_throw(t, "Ljava/lang/NegativeArraySizeException;", NULL); return NULL; }
-    return (jintArray)local(t, vm_new_array(t, vm_array_class(t->vm, "[I"), (uint32_t)n));
+    return (jintArray)jni_local(t, vm_new_array(t, vm_array_class(t->vm, "[I"), (uint32_t)n));
 }
 static jint *j_GetIntArrayElements(JNIEnv *env, jintArray value, jboolean *copy) {
     ENTER;
@@ -611,7 +611,7 @@ static jint *j_GetIntArrayElements(JNIEnv *env, jintArray value, jboolean *copy)
 }
 static void j_ReleaseIntArrayElements(JNIEnv *env, jintArray value, jint *ptr, jint mode) {
     ENTER;
-    if (array(t, value, 'I')) release(t, ref(t, value), ptr, mode == JNI_COMMIT);
+    if (array(t, value, 'I')) jni_release(t, jni_ref(t, value), ptr, mode == JNI_COMMIT);
 }
 static void j_GetIntArrayRegion(JNIEnv *env, jintArray value, jsize start, jsize n, jint *out) {
     ENTER;
@@ -650,7 +650,7 @@ static void j_SetStaticLongField(JNIEnv *env, jclass value, jfieldID id, jlong i
 static jlongArray j_NewLongArray(JNIEnv *env, jsize n) {
     ENTER;
     if (n < 0) { vm_throw(t, "Ljava/lang/NegativeArraySizeException;", NULL); return NULL; }
-    return (jlongArray)local(t, vm_new_array(t, vm_array_class(t->vm, "[J"), (uint32_t)n));
+    return (jlongArray)jni_local(t, vm_new_array(t, vm_array_class(t->vm, "[J"), (uint32_t)n));
 }
 static jlong *j_GetLongArrayElements(JNIEnv *env, jlongArray value, jboolean *copy) {
     ENTER;
@@ -659,7 +659,7 @@ static jlong *j_GetLongArrayElements(JNIEnv *env, jlongArray value, jboolean *co
 }
 static void j_ReleaseLongArrayElements(JNIEnv *env, jlongArray value, jlong *ptr, jint mode) {
     ENTER;
-    if (array(t, value, 'J')) release(t, ref(t, value), ptr, mode == JNI_COMMIT);
+    if (array(t, value, 'J')) jni_release(t, jni_ref(t, value), ptr, mode == JNI_COMMIT);
 }
 static void j_GetLongArrayRegion(JNIEnv *env, jlongArray value, jsize start, jsize n, jlong *out) {
     ENTER;
@@ -698,7 +698,7 @@ static void j_SetStaticFloatField(JNIEnv *env, jclass value, jfieldID id, jfloat
 static jfloatArray j_NewFloatArray(JNIEnv *env, jsize n) {
     ENTER;
     if (n < 0) { vm_throw(t, "Ljava/lang/NegativeArraySizeException;", NULL); return NULL; }
-    return (jfloatArray)local(t, vm_new_array(t, vm_array_class(t->vm, "[F"), (uint32_t)n));
+    return (jfloatArray)jni_local(t, vm_new_array(t, vm_array_class(t->vm, "[F"), (uint32_t)n));
 }
 static jfloat *j_GetFloatArrayElements(JNIEnv *env, jfloatArray value, jboolean *copy) {
     ENTER;
@@ -707,7 +707,7 @@ static jfloat *j_GetFloatArrayElements(JNIEnv *env, jfloatArray value, jboolean 
 }
 static void j_ReleaseFloatArrayElements(JNIEnv *env, jfloatArray value, jfloat *ptr, jint mode) {
     ENTER;
-    if (array(t, value, 'F')) release(t, ref(t, value), ptr, mode == JNI_COMMIT);
+    if (array(t, value, 'F')) jni_release(t, jni_ref(t, value), ptr, mode == JNI_COMMIT);
 }
 static void j_GetFloatArrayRegion(JNIEnv *env, jfloatArray value, jsize start, jsize n, jfloat *out) {
     ENTER;
@@ -746,7 +746,7 @@ static void j_SetStaticDoubleField(JNIEnv *env, jclass value, jfieldID id, jdoub
 static jdoubleArray j_NewDoubleArray(JNIEnv *env, jsize n) {
     ENTER;
     if (n < 0) { vm_throw(t, "Ljava/lang/NegativeArraySizeException;", NULL); return NULL; }
-    return (jdoubleArray)local(t, vm_new_array(t, vm_array_class(t->vm, "[D"), (uint32_t)n));
+    return (jdoubleArray)jni_local(t, vm_new_array(t, vm_array_class(t->vm, "[D"), (uint32_t)n));
 }
 static jdouble *j_GetDoubleArrayElements(JNIEnv *env, jdoubleArray value, jboolean *copy) {
     ENTER;
@@ -755,7 +755,7 @@ static jdouble *j_GetDoubleArrayElements(JNIEnv *env, jdoubleArray value, jboole
 }
 static void j_ReleaseDoubleArrayElements(JNIEnv *env, jdoubleArray value, jdouble *ptr, jint mode) {
     ENTER;
-    if (array(t, value, 'D')) release(t, ref(t, value), ptr, mode == JNI_COMMIT);
+    if (array(t, value, 'D')) jni_release(t, jni_ref(t, value), ptr, mode == JNI_COMMIT);
 }
 static void j_GetDoubleArrayRegion(JNIEnv *env, jdoubleArray value, jsize start, jsize n, jdouble *out) {
     ENTER;
@@ -774,65 +774,6 @@ static jclass j_DefineClass(JNIEnv* env, const char* p1, jobject p2, const jbyte
     (void)p3;
     (void)p4;
     vm_throw(t, "Ljava/lang/UnsupportedOperationException;", "JNI DefineClass");
-    return 0;
-}
-static jmethodID j_FromReflectedMethod(JNIEnv* env, jobject p1) {
-    ENTER;
-    (void)p1;
-    vm_throw(t, "Ljava/lang/UnsupportedOperationException;", "JNI FromReflectedMethod");
-    return 0;
-}
-static jfieldID j_FromReflectedField(JNIEnv* env, jobject p1) {
-    ENTER;
-    (void)p1;
-    vm_throw(t, "Ljava/lang/UnsupportedOperationException;", "JNI FromReflectedField");
-    return 0;
-}
-static jobject j_ToReflectedMethod(JNIEnv* env, jclass p1, jmethodID p2, jboolean p3) {
-    ENTER;
-    (void)p1;
-    (void)p2;
-    (void)p3;
-    vm_throw(t, "Ljava/lang/UnsupportedOperationException;", "JNI ToReflectedMethod");
-    return 0;
-}
-static jobject j_ToReflectedField(JNIEnv* env, jclass p1, jfieldID p2, jboolean p3) {
-    ENTER;
-    (void)p1;
-    (void)p2;
-    (void)p3;
-    vm_throw(t, "Ljava/lang/UnsupportedOperationException;", "JNI ToReflectedField");
-    return 0;
-}
-static jint j_MonitorEnter(JNIEnv* env, jobject p1) {
-    ENTER;
-    (void)p1;
-    vm_throw(t, "Ljava/lang/UnsupportedOperationException;", "JNI MonitorEnter");
-    return JNI_ERR;
-}
-static jint j_MonitorExit(JNIEnv* env, jobject p1) {
-    ENTER;
-    (void)p1;
-    vm_throw(t, "Ljava/lang/UnsupportedOperationException;", "JNI MonitorExit");
-    return JNI_ERR;
-}
-static jobject j_NewDirectByteBuffer(JNIEnv* env, void* p1, jlong p2) {
-    ENTER;
-    (void)p1;
-    (void)p2;
-    vm_throw(t, "Ljava/lang/UnsupportedOperationException;", "JNI NewDirectByteBuffer");
-    return 0;
-}
-static void* j_GetDirectBufferAddress(JNIEnv* env, jobject p1) {
-    ENTER;
-    (void)p1;
-    vm_throw(t, "Ljava/lang/UnsupportedOperationException;", "JNI GetDirectBufferAddress");
-    return 0;
-}
-static jlong j_GetDirectBufferCapacity(JNIEnv* env, jobject p1) {
-    ENTER;
-    (void)p1;
-    vm_throw(t, "Ljava/lang/UnsupportedOperationException;", "JNI GetDirectBufferCapacity");
     return 0;
 }
 static jint abi_GetVersion(uint64_t p0) {
@@ -1429,7 +1370,7 @@ static jlong abi_GetDirectBufferCapacity(uint64_t p0, uint64_t p1) {
 static jobjectRefType abi_GetObjectRefType(uint64_t p0, uint64_t p1) {
     return j_GetObjectRefType((JNIEnv*)p0, (jobject)p1);
 }
-static const struct JNINativeInterface functions = {
+const struct JNINativeInterface vm_jni_functions = {
     .GetVersion = (jint (*)(JNIEnv *))abi_GetVersion,
     .DefineClass = (jclass (*)(JNIEnv*, const char*, jobject, const jbyte*, jsize))abi_DefineClass,
     .FindClass = (jclass (*)(JNIEnv*, const char*))abi_FindClass,

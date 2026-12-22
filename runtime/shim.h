@@ -1,6 +1,6 @@
 /* bionic compatibility shim. See docs/architecture.md §6 and research/abi-differences.md.
  *
- * Each shim_*.c / dl.c file exports a table of {bionic name, implementation}; shim.c merges
+ * Each file in shim/ and android/, and linker/dl.c, exports a table of {bionic name, implementation}; shim.c merges
  * them into one sorted index. A name must appear in exactly one table. */
 #ifndef HENGE_SHIM_H
 #define HENGE_SHIM_H
@@ -21,7 +21,11 @@ struct hr_shim_entry {
 HR_SHIM_TABLE(core);
 HR_SHIM_TABLE(dl);
 HR_SHIM_TABLE(posix);
-HR_SHIM_TABLE(android);
+HR_SHIM_TABLE(log);
+HR_SHIM_TABLE(looper);
+HR_SHIM_TABLE(input);
+HR_SHIM_TABLE(window);
+HR_SHIM_TABLE(configuration);
 HR_SHIM_TABLE(assets);
 HR_SHIM_TABLE(libc);
 HR_SHIM_TABLE(cxx);

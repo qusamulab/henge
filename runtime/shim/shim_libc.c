@@ -279,7 +279,7 @@ static int shim_vfprintf(void *f, const char *fmt, struct hr_aapcs_va_list *ap)
     return result;
 }
 
-/* __android_log_print lives in shim_android.c and formats through hr_format. */
+/* __android_log_print lives in android/log.c and formats through hr_format. */
 
 #define E HR_SHIM
 const struct hr_shim_entry hr_shim_libc[] = {

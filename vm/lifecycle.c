@@ -1,6 +1,6 @@
 /* VM lifetime, thread ownership and host entry points. */
 #include <stdatomic.h>
-#include "vm.h"
+#include "threads.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -24,7 +24,7 @@ void vm_throw(Thread *t, const char *desc, const char *msg)
     if (vm_init_class(t, c) != 0)
         return;
     Ref o = vm_new_object(t, c);
-    vm_pin(vm, o); /* survives the constructor call below */
+    size_t pin = vm_pin(vm, o); /* survives the constructor call below */
     Method *ctor = vm_find_method(c, "<init>", "(Ljava/lang/String;)V");
     if (ctor && msg) {
         uint32_t args[2] = {o, vm_new_string_utf8(t, msg)};
@@ -33,47 +33,12 @@ void vm_throw(Thread *t, const char *desc, const char *msg)
         uint32_t args[1] = {o};
         vm_invoke(t, ctor, args);
     }
-    vm->npins--; /* unpin */
+    vm_unpin(vm, pin);
     if (!t->exception) /* else the constructor's own exception wins */
         t->exception = o;
 }
 
 Thread *vm_main_thread(VM *vm) { return vm->main_thread; }
-
-static Thread *new_thread(VM *vm)
-{
-    Thread *t = calloc(1, sizeof *t);
-    t->vm = vm;
-    t->stack = malloc((size_t)VM_STACK_WORDS * 4);
-    t->sp = t->stack;
-    t->stack_end = t->stack + VM_STACK_WORDS;
-    t->pthread = pthread_self();
-    t->next = vm->threads;
-    vm->threads = t;
-    return t;
-}
-
-Thread *vm_attach_thread(VM *vm)
-{
-    for (Thread *t = vm->threads; t; t = t->next)
-        if (!t->jni_detached && pthread_equal(t->pthread, pthread_self())) return t;
-    return new_thread(vm);
-}
-
-void vm_enter(Thread *t) { if (!t->lock_depth++) pthread_mutex_lock(&t->vm->lock); }
-void vm_leave(Thread *t) { if (!--t->lock_depth) pthread_mutex_unlock(&t->vm->lock); }
-unsigned vm_suspend(Thread *t)
-{
-    unsigned depth = t->lock_depth;
-    t->lock_depth = 0;
-    if (depth) pthread_mutex_unlock(&t->vm->lock);
-    return depth;
-}
-void vm_resume(Thread *t, unsigned depth)
-{
-    if (depth) pthread_mutex_lock(&t->vm->lock);
-    t->lock_depth = depth;
-}
 
 VM *vm_create(void)
 {
@@ -84,14 +49,11 @@ VM *vm_create(void)
         free(vm);
         return NULL;
     }
-    pthread_mutexattr_t attr;
-    pthread_mutexattr_init(&attr);
-    pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
-    pthread_mutex_init(&vm->lock, &attr);
-    pthread_mutexattr_destroy(&attr);
+    vm_lock_init(vm);
     vm->gc_threshold = 16u << 20;
     vm->sig_to_string = vm_intern(vm, "toString()Ljava/lang/String;");
-    vm->main_thread = new_thread(vm);
+    vm->main_thread = vm_attach_thread(vm);
+    if (!vm->main_thread) { vm_destroy(vm); return NULL; }
     vm_register_core_natives(vm);
     vm_register_android_natives(vm);
     size_t size;
@@ -119,6 +81,8 @@ VM *vm_create(void)
         return NULL;
     }
     if (vm_jni_init(vm) != 0) { vm_destroy(vm); return NULL; }
+    /* Never constructed: handlers do not run while a thread is being stopped. */
+    vm->stop_error = vm_new_object(vm->main_thread, vm_find_class(vm, "Ljava/lang/Error;"));
     return vm;
 }
 
@@ -154,6 +118,7 @@ void vm_destroy(VM *vm)
         return;
     /* Native libraries may retain JavaVM even after every worker detaches. Keep this VM
      * until process exit; the app permits only one guest per process. */
+    if (vm->main_thread && vm_stop_java_threads(vm->main_thread, 2000) != 0) return;
     if (vm_jni_has_libraries(vm)) return;
     vm_jni_destroy(vm);
     for (uint32_t r = 1; r < vm->table_size; r++)
@@ -162,8 +127,7 @@ void vm_destroy(VM *vm)
     free(vm->table);
     for (Thread *t = vm->threads; t;) {
         Thread *n = t->next;
-        free(t->stack);
-        free(t);
+        vm_free_thread(t);
         t = n;
     }
     for (size_t i = 0; i < vm->nclasses; i++) {

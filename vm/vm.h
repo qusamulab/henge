@@ -1,12 +1,14 @@
 /* henge-vm: a small Dalvik bytecode interpreter, enough to run simple Kotlin / Java apps whose
  * java.* and android.* classes are provided by henge itself (vm/core). Not ART: no JIT, no AOT, no
- * full class library, one global lock.
+ * full class library, one global lock
+ * (threads take turns, see threads.c).
  *
  * Object references are 32-bit handles into a table (dex registers are 32 bits wide). */
 #ifndef HENGE_VM_H
 #define HENGE_VM_H
 
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -46,7 +48,7 @@ int32_t dex_sleb(const uint8_t **p);
 
 enum {
     ACC_PUBLIC = 0x1, ACC_PRIVATE = 0x2, ACC_PROTECTED = 0x4, ACC_STATIC = 0x8, ACC_FINAL = 0x10,
-    ACC_NATIVE = 0x100, ACC_INTERFACE = 0x200, ACC_ABSTRACT = 0x400,
+    ACC_SYNCHRONIZED = 0x20, ACC_NATIVE = 0x100, ACC_INTERFACE = 0x200, ACC_ABSTRACT = 0x400,
     ACC_CONSTRUCTOR = 0x10000,
 };
 
@@ -87,7 +89,7 @@ struct Class {
     uint16_t ninterfaces;
     uint32_t access;
     int state;            /* 0 loaded, 1 linked, 2 initializing, 3 initialized, 4 error */
-    pthread_t init_thread;
+    Thread *init_thread;  /* while state is 2 */
     Field *fields;        /* instance fields declared here, then static ones */
     uint16_t nfields, ninstance;
     uint32_t inst_words;  /* instance size in words, including inherited */
@@ -107,12 +109,18 @@ struct Class {
 
 /* ---- objects ---- */
 
+/* The monitor in each object header: the owning Thread's id (0 = free) and how often it was entered. */
+#define OBJ_OWNER_BITS 14
+#define OBJ_COUNT_BITS 13
+
 enum { OBJ_INSTANCE = 0, OBJ_ARRAY = 1, OBJ_STRING = 2 };
 
 struct Object {
     Class *cls;
     uint32_t kind : 4;
     uint32_t mark : 1;
+    uint32_t lock_owner : OBJ_OWNER_BITS;
+    uint32_t lock_count : OBJ_COUNT_BITS;
     uint32_t length;     /* arrays: element count; strings: UTF-16 code units */
     uint32_t hash;       /* strings: cached hash; others: identity hash once assigned */
     union {
@@ -137,6 +145,13 @@ struct Thread {
     unsigned lock_depth;
     void *jni_env;
     int jni_detached; /* a retained host main thread may already have exited */
+    uint32_t id;      /* owner id in object headers */
+    int java;         /* created by java.lang.Thread.start */
+    int interrupted;
+    unsigned yield_ticks, monitors; /* monitors: how many it owns */
+    pthread_mutex_t park_lock;
+    pthread_cond_t park_cond;
+    int permit;
     Thread *next;
 };
 
@@ -161,6 +176,13 @@ struct VM {
     uint32_t table_size, table_cap, free_head;
     size_t live_bytes, gc_threshold;
     int gc_wanted;
+    int stopping;             /* Java-created threads must end */
+    atomic_int lock_waiters;  /* threads blocked on the lock */
+    Ref stop_error;           /* what a stopped thread unwinds with */
+    struct wait_node *waiters; /* threads entering or waiting on a monitor */
+    unsigned class_waiters;
+    Thread *finished;         /* ended Java threads to join */
+    Thread *stop_waiter;
     Class **classes;          /* loaded classes */
     size_t nclasses, cap_classes;
     struct class_index class_index;
@@ -169,7 +191,7 @@ struct VM {
     Thread *threads;
     Thread *main_thread;
     void *jni;
-    Ref *pins; size_t npins, cap_pins; /* native roots */
+    Ref *pins; size_t npins, cap_pins, pin_hint; /* native roots; 0 = free, none below pin_hint */
     char **interned; size_t ninterned, cap_interned;
     Ref *string_pool; size_t nstring_pool, cap_string_pool; /* interned String objects (GC roots) */
     Ref *string_index; size_t cap_string_index;             /* open-addressed by vm_string_hash */
@@ -189,11 +211,18 @@ void vm_enter(Thread *t);
 void vm_leave(Thread *t);
 unsigned vm_suspend(Thread *t);
 void vm_resume(Thread *t, unsigned depth);
+/* Slow path of vm_wants_attention: collects, stops the thread (an exception is then pending), or lets
+ * another thread run. Every live Ref must be rooted. */
+void vm_safepoint(Thread *t);
+/* Ends all threads created by Java code, e.g. before the VM goes away. Returns how many are still
+ * running (in native code) after timeout_ms; the VM must then be kept. */
+int vm_stop_java_threads(Thread *self, int timeout_ms);
 uint64_t vm_jni_invoke(Thread *t, Method *method, uint32_t *args);
 int vm_jni_init(VM *vm);
 int vm_jni_has_libraries(VM *vm);
 void vm_jni_destroy(VM *vm);
 void vm_jni_sweep_weak(VM *vm);
+void vm_jni_thread_exit(Thread *t); /* drops its local references */
 void *vm_jni_env(Thread *t);
 void *vm_java_vm(VM *vm);
 int vm_jni_load(Thread *t, const char *name);
@@ -215,7 +244,8 @@ void vm_string_set(VM *vm, Ref r, const uint16_t *chars, uint32_t n); /* String 
 Class *vm_array_class(VM *vm, const char *descriptor); /* "[I", "[Ljava/lang/String;" */
 
 void vm_throw(Thread *t, const char *exception_class, const char *message);
-void vm_pin(VM *vm, Ref r);
+size_t vm_pin(VM *vm, Ref r); /* keeps r alive; the result is for vm_unpin */
+void vm_unpin(VM *vm, size_t pin);
 void vm_gc(Thread *t);
 
 const char *vm_intern(VM *vm, const char *s);
@@ -228,6 +258,11 @@ Class *vm_primitive_class(VM *vm, char desc); /* "int" -> 'I' ... */
 
 Method *vm_resolve_method_slow(Thread *t, Dex *dex, uint32_t method_idx);
 Field *vm_resolve_field_slow(Thread *t, Dex *dex, uint32_t field_idx);
+
+/* java.nio.Buffer memory: where the next element is, and where a direct buffer starts (NULL and
+ * capacity -1 for any other object). */
+void *vm_buffer_position(Thread *t, Ref buffer);
+void *vm_direct_buffer(Thread *t, Ref buffer, int64_t *capacity);
 
 uint32_t vm_field_offset(Class *cls, const char *name); /* instance field word offset, or UINT32_MAX */
 extern void (*vm_android_log)(int prio, const char *tag, const char *msg);
@@ -260,6 +295,11 @@ static inline Object *vm_obj(VM *vm, Ref r)
     return ((uintptr_t)o & 1) ? NULL : o;
 }
 
+static inline int vm_wants_attention(VM *vm)
+{
+    return vm->gc_wanted | vm->stopping | atomic_load_explicit(&vm->lock_waiters, memory_order_relaxed);
+}
+
 /* Resolution caches first; the slow paths look the entry up and fill the cache (or throw). */
 static inline Class *vm_resolve_type(Thread *t, Dex *dex, uint32_t i)
 {
@@ -287,6 +327,9 @@ static inline uint32_t vm_elem_size(char kind)
     default: return 4;
     }
 }
+
+/* Registers (32-bit words) a value of this type takes; `type` starts its descriptor. */
+static inline uint32_t vm_type_words(char type) { return type == 'J' || type == 'D' ? 2 : 1; }
 
 /* Register bits <-> float / double. */
 static inline float u2f(uint32_t v) { float f; __builtin_memcpy(&f, &v, 4); return f; }

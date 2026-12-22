@@ -15,7 +15,11 @@ $(B)/samples/libgl.so: samples/libgl/main.c
 
 $(B)/samples/libjnitest.so: samples/libjni/main.c
 	@mkdir -p $(@D)
-	$(NDK_CC) $(NDK_FLAGS) -o $@ $<
+	$(NDK_CC) $(NDK_FLAGS) -o $@ $< -landroid
+
+$(B)/samples/libsurface.so: samples/libsurface/main.c
+	@mkdir -p $(@D)
+	$(NDK_CC) $(NDK_FLAGS) -o $@ $< -landroid -lEGL -lGLESv2 -lm
 
 $(B)/samples/libjnifail.so: samples/libjni/fail.c
 	@mkdir -p $(@D)
@@ -73,12 +77,24 @@ define build-apk
 	mv $@.tmp $@
 endef
 
-samples-apk: $(B)/samples/sample.apk $(B)/samples/native.apk $(B)/samples/game.apk ## build the sample APKs (needs aapt2 + android.jar)
+samples-apk: $(B)/samples/sample.apk $(B)/samples/native.apk $(B)/samples/game.apk $(B)/samples/surface.apk ## build the sample APKs (needs aapt2 + android.jar)
 
 $(B)/samples/jni.apk: samples/apk-jni/AndroidManifest.xml $(B)/samples/libjnitest.so vm/tests/vmtest.dex
 	$(call build-apk,$(B)/samples/apk-jni,$<,$(B)/samples/libjnitest.so)
 	cp vm/tests/vmtest.dex $(B)/samples/apk-jni/classes.dex
 	cd $(B)/samples/apk-jni && zip -q -X -9 $(abspath $@) classes.dex
+
+# SurfaceView drawn by a native render thread, for running in the simulator or on the device.
+$(B)/samples/surface.apk: samples/apk-surface/AndroidManifest.xml $(B)/samples/libsurface.so vm/tests/vmtest.dex
+	$(call build-apk,$(B)/samples/apk-surface,$<,$(B)/samples/libsurface.so)
+	cp vm/tests/vmtest.dex $(B)/samples/apk-surface/classes.dex
+	cd $(B)/samples/apk-surface && zip -q -X -9 $(abspath $@) classes.dex
+
+# Pure Java Activity for test-vm-host (build-apk always packs a library; this one is never loaded).
+$(B)/samples/host.apk: samples/apk-host/AndroidManifest.xml $(B)/samples/libadd.so vm/tests/hosttest.dex
+	$(call build-apk,$(B)/samples/apk-host,$<,$(B)/samples/libadd.so)
+	cp vm/tests/hosttest.dex $(B)/samples/apk-host/classes.dex
+	cd $(B)/samples/apk-host && zip -q -X -9 $(abspath $@) classes.dex
 
 # libadd.so + assets/hello.txt, read by test-apk / test-activity.
 $(B)/samples/sample.apk: samples/apk/AndroidManifest.xml samples/apk/hello.txt $(B)/samples/libadd.so

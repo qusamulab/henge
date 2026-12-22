@@ -16,5 +16,7 @@ static inline int npe(Thread *t) { vm_throw(t, "Ljava/lang/NullPointerException;
 #define R(cls, name, proto, fn) vm_register_native(vm, cls, name, proto, fn)
 void vm_register_string_natives(VM *vm);
 void vm_register_number_natives(VM *vm);
+void vm_register_buffer_natives(VM *vm);
+void vm_register_reflect_natives(VM *vm);
 
 #endif

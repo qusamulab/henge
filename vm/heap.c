@@ -101,13 +101,25 @@ void vm_string_set(VM *vm, Ref r, const uint16_t *chars, uint32_t n)
     free(old);
 }
 
-void vm_pin(VM *vm, Ref r)
+size_t vm_pin(VM *vm, Ref r)
 {
+    for (; vm->pin_hint < vm->npins; vm->pin_hint++)
+        if (!vm->pins[vm->pin_hint]) {
+            vm->pins[vm->pin_hint] = r;
+            return vm->pin_hint++;
+        }
     if (vm->npins == vm->cap_pins) {
         vm->cap_pins = vm->cap_pins ? vm->cap_pins * 2 : 64;
         vm->pins = realloc(vm->pins, vm->cap_pins * sizeof *vm->pins);
     }
     vm->pins[vm->npins++] = r;
+    return vm->pin_hint++;
+}
+
+void vm_unpin(VM *vm, size_t pin)
+{
+    vm->pins[pin] = 0;
+    if (pin < vm->pin_hint) vm->pin_hint = pin;
 }
 
 /* ---- collection ---- */
@@ -166,6 +178,7 @@ void vm_gc(Thread *self)
         }
     }
     for (size_t i = 0; i < vm->npins; i++) mark_ref(vm, &g, vm->pins[i]);
+    mark_ref(vm, &g, vm->stop_error);
     /* also roots every dex res_strings entry: those all come from vm_intern_string */
     for (size_t i = 0; i < vm->nstring_pool; i++) mark_ref(vm, &g, vm->string_pool[i]);
     while (g.n) {

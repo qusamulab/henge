@@ -169,6 +169,17 @@ enum henge_touch_phase { HENGE_TOUCH_BEGAN, HENGE_TOUCH_MOVED, HENGE_TOUCH_ENDED
 /* Delivers one touch (id identifies the finger; x, y in window pixels) as Android motion events. */
 void henge_activity_touch(henge_activity *activity, enum henge_touch_phase phase, int id, float x, float y);
 
+/* The Android key code (KEYCODE_*) for a USB HID keyboard usage, or 0. */
+int henge_key_code(unsigned hid_usage);
+#define HENGE_KEY_BACK 4
+
+/* Delivers a key going down or up; modifier keys also set the meta state of the keys after them. */
+void henge_activity_key(henge_activity *activity, int key_code, int down);
+
+/* Nonzero once the app called ANativeActivity_finish or left the Back key unhandled. The host should
+ * then call henge_activity_stop. */
+int henge_activity_finished(henge_activity *activity);
+
 /* Registers extra shim entries (name -> implementation), e.g. the platform's EGL and AAudio. Call
  * before loading any library. The table must stay valid. */
 struct henge_shim_entry {

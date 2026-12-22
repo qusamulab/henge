@@ -1,16 +1,26 @@
 package java.nio;
 
 public class ShortBuffer extends Buffer {
-    ShortBuffer(byte[] hb, int off, int cap) { super(hb, off, 1, cap); }
+    private ShortBuffer(short[] a, int off, int len) { super(a, 0, 0, 1, a.length, false); limit(off + len); position(off); }
+    ShortBuffer(Buffer b, int from, int cap) { super(b, from, 1, cap); }
 
-    public static ShortBuffer allocate(int n) { return new ShortBuffer(new byte[n * 2], 0, n); }
-    public static ShortBuffer wrap(short[] a) { ShortBuffer b = allocate(a.length); b.put(a); b.rewind(); return b; }
+    public static ShortBuffer allocate(int n) { return new ShortBuffer(new short[n], 0, n); }
+    public static ShortBuffer wrap(short[] a) { return new ShortBuffer(a, 0, a.length); }
+    public static ShortBuffer wrap(short[] a, int off, int len) { return new ShortBuffer(a, off, len); }
 
+    public ShortBuffer slice() { return new ShortBuffer(this, position << 1, remaining()); }
+    public ShortBuffer duplicate() { ShortBuffer b = new ShortBuffer(this, 0, capacity); b.limit(limit); b.position(position); return b; }
+    public ByteOrder order() { return big ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN; }
+    public boolean hasArray() { return hb instanceof short[]; }
+    public short[] array() { if (!hasArray()) throw new UnsupportedOperationException(); return (short[]) hb; }
 
-    public short get(int i) { int o = byteOffset + (check(i) << 1); return (short) ((hb[o] & 0xff) | (hb[o + 1] << 8)); }
-    public short get() { short v = get(position); position++; return v; }
-    public ShortBuffer put(int i, short v) { int o = byteOffset + (check(i) << 1); hb[o] = (byte) v; hb[o + 1] = (byte) (v >> 8); return this; }
-    public ShortBuffer put(short v) { put(next(), v); return this; }
-    public ShortBuffer put(short[] a) { for (int i = 0; i < a.length; i++) put(a[i]); return this; }
-    public short[] array() { short[] a = new short[capacity]; for (int i = 0; i < capacity; i++) a[i] = get(i); return a; }
+    public short get() { return (short) load(take(1), 2); }
+    public short get(int i) { return (short) load(at(i, 1), 2); }
+    public ShortBuffer put(short v) { store(room(1), 2, v); return this; }
+    public ShortBuffer put(int i, short v) { store(at(i, 1), 2, v); return this; }
+    public ShortBuffer get(short[] a) { return get(a, 0, a.length); }
+    public ShortBuffer get(short[] a, int off, int len) { ByteBuffer.range(a.length, off, len); read(take(len), a, off, len); return this; }
+    public ShortBuffer put(short[] a) { return put(a, 0, a.length); }
+    public ShortBuffer put(short[] a, int off, int len) { ByteBuffer.range(a.length, off, len); write(room(len), a, off, len); return this; }
+    public ShortBuffer put(ShortBuffer src) { super.put(src); return this; }
 }

@@ -1,4 +1,4 @@
-/* Android NDK objects implemented by the shim (shim_android.c). */
+/* Android NDK objects implemented by the shim (android/). */
 #ifndef HENGE_ANDROID_H
 #define HENGE_ANDROID_H
 
@@ -39,10 +39,19 @@ struct ALooper {
     size_t npending, pending_pos;
 };
 
+/* looper.c. Adding an fd replaces its previous registration. */
+int hr_looper_add_fd(struct ALooper *l, int fd, int ident, int events, hr_looper_cb cb, void *data);
+int hr_looper_remove_fd(struct ALooper *l, int fd);
+void hr_set_nonblock(int fd);
+
 /* An input event (AInputEvent*): a motion event with up to HR_MAX_POINTERS touches, or a key event. */
 #define HR_MAX_POINTERS 10
 #define AL_INPUT_TYPE_KEY 1
 #define AL_INPUT_TYPE_MOTION 2
+#define AL_KEY_ACTION_DOWN 0
+#define AL_KEY_ACTION_UP 1
+#define AL_KEYCODE_BACK 4
+#define AL_KEYCODE_ESCAPE 111
 #define AL_SOURCE_TOUCHSCREEN 0x1002
 #define AL_SOURCE_KEYBOARD 0x101
 
@@ -50,7 +59,7 @@ struct AInputEvent {
     int type;
     int source;
     int action; /* AMOTION_EVENT_ACTION_* | (pointer index << 8), or AKEY_EVENT_ACTION_* */
-    int key_code;
+    int key_code, meta_state; /* key events */
     int64_t down_time_ns, event_time_ns;
     int npointers;
     struct {
@@ -67,7 +76,12 @@ struct AInputQueue {
     pthread_mutex_t lock;
     struct AInputEvent **events;
     size_t nevents, cap;
+    struct hr_native_activity *activity; /* finished by a Back key the app leaves unhandled */
+    int back_down;
 };
+
+/* keys.c: the META_* state after a key changes. */
+int hr_key_meta(int meta, int key_code, int down);
 
 /* Thread-safe; copies the event. */
 void hr_input_queue_push(struct AInputQueue *q, const struct AInputEvent *ev);
@@ -111,6 +125,12 @@ struct hr_native_activity {
     void *asset_manager;
     const char *obb_path;
 };
+
+/* activity.c: ANativeActivity_finish. Any thread; the host sees it through henge_activity_finished. */
+void hr_activity_finish(struct hr_native_activity *a);
+
+/* window.c: what ANativeWindow_fromSurface(JNIEnv *, jobject) returns; the VM host sets it. */
+extern struct ANativeWindow *(*hr_window_from_surface)(void *env, void *surface);
 
 struct AInputQueue *hr_input_queue_new(void);
 struct AAssetManager;
