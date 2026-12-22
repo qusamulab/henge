@@ -161,7 +161,7 @@ Subprocess tests exercise a trap inside converted code and a missing-function ab
 | EGL | Implemented on EAGL (`app/HengeHost/Platform/EGLShim.m`); framebuffer 0 is mapped to the layer's framebuffer |
 | GLES 2 and 3.0 | Generated ABI boundary to iOS OpenGL ES (see below) |
 | Vulkan | Not done. MoltenVK |
-| `AInputQueue` / `AInputEvent` | `UITouch` (done); key events and `GCController` not done |
+| `AInputQueue` / `AInputEvent` | `UITouch`, `UIPress` for external keyboards, a Back button (`keys.c`, `input.c`). `GCController` not done |
 | `AAssetManager` | Read `assets/` from the APK |
 | AAudio | AudioUnit (`AudioShim.m`) |
 | OpenSL ES | Not done |
@@ -188,7 +188,7 @@ Self-unpacking packers and DRM that generates code in memory are out of scope.
 
 ## 8. Java / Kotlin: henge-vm
 
-The original plan was to port ART and `dex2oat` and AOT-compile dex on the iPhone. What was built instead is `henge-vm` (`vm/`): a Dalvik bytecode interpreter in C with henge's own `java.*` core classes (`vm/core`) and a small `android.*` subset (`vm/android`: `Activity`, `GLSurfaceView`, `GLES20`, `AudioTrack`, `Handler`, ...). It runs Java and Kotlin (kotlinc + R8) tests and a Kotlin sample game (`samples/kcatch`) on macOS. It has no JIT and no AOT, object references are 32-bit handles into a non-moving table, and one global lock serializes all threads.
+The original plan was to port ART and `dex2oat` and AOT-compile dex on the iPhone. What was built instead is `henge-vm` (`vm/`): a Dalvik bytecode interpreter in C with henge's own `java.*` core classes (`vm/core`) and a small `android.*` subset (`vm/android`: `Activity`, `GLSurfaceView`, `GLES20`, `AudioTrack`, `Handler`, ...). It runs Java and Kotlin (kotlinc + R8) tests and a Kotlin sample game (`samples/kcatch`) on macOS. It has no JIT and no AOT, object references are 32-bit handles into a non-moving table, and one global lock serializes all threads (§8.4).
 
 ART is dropped: its size, its reliance on SIGSEGV for null and stack checks, and the unverified `dex2oat` questions (V7) are avoided, at the price of interpreter speed and of writing the class library.
 
@@ -208,13 +208,21 @@ Android variadic calls use generated static assembly entries that spill argument
 
 The bridge is split by role: `jni.c` holds the `JNIEnv` functions, `jni_refs.c` references, local frames and leased contents, `jni_call.c` native calls and library loading, and `jni_vm.c` the `JavaVM` functions and lifetime.
 
-`make test-jni` covers registration, Java_* lookup, constructors/fields, strings, array leases/regions, GC, A/V/variadic calls, 10 GP plus 10 FP parameters in both directions and a native-thread Java callback. `make test-vm-jni-host` starts a real APK launcher Activity, loads its converted native library, calls JNI and finishes its lifecycle on macOS. `make test-vm-host` runs a pure Java Activity over a fake EGL and checks the exact order of lifecycle, surface, resize and touch callbacks. The iOS host routes Java launchers to this same host, forwards touch/resize and uses the EAGL surface for GLSurfaceView. The iOS build is validated; device execution of this new route remains unverified.
+`make test-jni` covers registration, Java_* lookup, constructors/fields, strings, array leases/regions, GC, A/V/variadic calls, 10 GP plus 10 FP parameters in both directions and a native-thread Java callback. `make test-vm-jni-host` starts a real APK launcher Activity, loads its converted native library, calls JNI and finishes its lifecycle on macOS. `make test-vm-host` runs a pure Java Activity over a fake EGL and checks the exact order of lifecycle, surface, resize and touch callbacks. The iOS host routes Java launchers to this same host, forwards touch/resize and uses the EAGL surface for GLSurfaceView. The iOS build is validated; `samples/apk-surface` runs through it on an iPhone 16. `ANativeWindow_fromSurface` returns the host's window for the first `SurfaceView` in the content view while its surface exists, so a guest can create EGL on its own thread.
 
-Remaining JNI/class-runtime limitations: reflection conversion, DefineClass, monitors and direct ByteBuffer JNI operations raise UnsupportedOperationException; Java Thread.start still runs synchronously, Object wait/notify and interpreter monitor semantics are incomplete, and arbitrary engine SurfaceView/platform-service glue is not implemented. Attached native pthreads are supported; full Android/Java thread scheduling is not. An SDL2/Godot APK is still needed to drive the next compatibility work.
+JNI method and field ids are the VM's `Method` and `Field` pointers; `java.lang.reflect` objects hold the same pointers, which makes the reflection conversions direct. Direct ByteBuffers are either raw memory (`NewDirectByteBuffer`) or an array whose storage never moves.
+
+Remaining limitations: DefineClass raises UnsupportedOperationException, reflection does not enforce access checks or offer annotations, generics and proxies, only the first `SurfaceView` is shown and always at window size, and platform-service glue is not implemented. An SDL2/Godot APK is still needed to drive the next compatibility work.
 
 ### 8.3 Class library (open decision)
 
-`vm/core` is written from scratch (about 130 classes). R8-processed Kotlin and engine glue reach into `java.util.concurrent`, reflection, `String.format`, `java.io` / `java.nio`, and more. Either keep growing it, driven by what target APKs reference, or adopt AOSP libcore (complete, but tied to ART internals and to native libraries, and GPLv2 with the Classpath exception). For now the class library remains henge's own implementation. `python3 scripts/check-dex.py app.apk` lists missing class, method and field references across all root `classes*.dex` entries, the APK definitions and both bundled class libraries, without executing guest code. It resolves inherited members, skips VM-ignored Dalvik metadata annotations, supports `--json`, and exits 1 for missing references or 2 for malformed input. Reflection and service behavior still require runtime testing.
+`vm/core` is written from scratch (about 170 classes). R8-processed Kotlin and engine glue reach into `java.util.concurrent`, reflection, `String.format`, `java.io` / `java.nio`, and more. Either keep growing it, driven by what target APKs reference, or adopt AOSP libcore (complete, but tied to ART internals and to native libraries, and GPLv2 with the Classpath exception). For now the class library remains henge's own implementation. `python3 scripts/check-dex.py app.apk` lists missing class, method and field references across all root `classes*.dex` entries, the APK definitions and both bundled class libraries, without executing guest code. It resolves inherited members, skips VM-ignored Dalvik metadata annotations, supports `--json`, and exits 1 for missing references or 2 for malformed input. Reflection and service behavior still require runtime testing.
+
+### 8.4 Threads and monitors
+
+Each `java.lang.Thread` is a pthread. Only the holder of the interpreter lock runs bytecode; it is released during native calls, sleeps, waits and buffer swaps, and handed over at safepoints (backward branches and calls) when another thread is blocked on it. Garbage collection runs at the same safepoints. An object's monitor lives in its header (owner and count); threads entering or waiting on one park on their own condition variable. A class being initialized by one thread makes the others wait.
+
+Destroying the VM asks the threads Java code left running to stop: they unwind with an error that no handler can catch. If one is still in native code after two seconds, the VM is retained instead of freed.
 
 ## 9. Constraints and risks
 
