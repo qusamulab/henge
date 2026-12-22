@@ -176,7 +176,7 @@ The default backend is iOS OpenGL ES, with EGL implemented on EAGL. `scripts/gl-
 
 ### JNI
 
-Java activities use the JNI bridge in `vm/jni.c`, described below. The standalone `runtime/android/native_jni.c` fallback still supplies a minimal probing environment for pure NativeActivity apps that do not start henge-vm. That fallback does not provide Java objects.
+Java activities use the JNI bridge in `vm/jni*.c`, described below. The standalone `runtime/android/native_jni.c` fallback still supplies a minimal probing environment for pure NativeActivity apps that do not start henge-vm. That fallback does not provide Java objects.
 
 ## 7. Code added at runtime
 
@@ -206,7 +206,9 @@ In the games henge targets, Java is glue: the `Activity`, lifecycle, input forwa
 
 Android variadic calls use generated static assembly entries that spill argument registers into an AAPCS64 `va_list` for the V implementations. VM-to-native calls use one static assembly bridge that packs GP/FP registers and 8-byte stack slots from the method descriptor. No executable memory or JIT is allocated. The VM lock is released during native calls and blocking sleeps; attached pthreads get their own Thread and JNIEnv and can call back into Java. Failed JNI_OnLoad is remembered and its native registrations are rolled back.
 
-`make test-jni` covers registration, Java_* lookup, constructors/fields, strings, array leases/regions, GC, A/V/variadic calls, 10 GP plus 10 FP parameters in both directions and a native-thread Java callback. `make test-vm-jni-host` starts a real APK launcher Activity, loads its converted native library, calls JNI and finishes its lifecycle on macOS. The iOS host routes Java launchers to this same host, forwards touch/resize and uses the EAGL surface for GLSurfaceView. The iOS build is validated; device execution of this new route remains unverified.
+The bridge is split by role: `jni.c` holds the `JNIEnv` functions, `jni_refs.c` references, local frames and leased contents, `jni_call.c` native calls and library loading, and `jni_vm.c` the `JavaVM` functions and lifetime.
+
+`make test-jni` covers registration, Java_* lookup, constructors/fields, strings, array leases/regions, GC, A/V/variadic calls, 10 GP plus 10 FP parameters in both directions and a native-thread Java callback. `make test-vm-jni-host` starts a real APK launcher Activity, loads its converted native library, calls JNI and finishes its lifecycle on macOS. `make test-vm-host` runs a pure Java Activity over a fake EGL and checks the exact order of lifecycle, surface, resize and touch callbacks. The iOS host routes Java launchers to this same host, forwards touch/resize and uses the EAGL surface for GLSurfaceView. The iOS build is validated; device execution of this new route remains unverified.
 
 Remaining JNI/class-runtime limitations: reflection conversion, DefineClass, monitors and direct ByteBuffer JNI operations raise UnsupportedOperationException; Java Thread.start still runs synchronously, Object wait/notify and interpreter monitor semantics are incomplete, and arbitrary engine SurfaceView/platform-service glue is not implemented. Attached native pthreads are supported; full Android/Java thread scheduling is not. An SDL2/Godot APK is still needed to drive the next compatibility work.
 

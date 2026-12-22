@@ -80,6 +80,12 @@ $(B)/samples/jni.apk: samples/apk-jni/AndroidManifest.xml $(B)/samples/libjnites
 	cp vm/tests/vmtest.dex $(B)/samples/apk-jni/classes.dex
 	cd $(B)/samples/apk-jni && zip -q -X -9 $(abspath $@) classes.dex
 
+# Pure Java Activity for test-vm-host (build-apk always packs a library; this one is never loaded).
+$(B)/samples/host.apk: samples/apk-host/AndroidManifest.xml $(B)/samples/libadd.so vm/tests/hosttest.dex
+	$(call build-apk,$(B)/samples/apk-host,$<,$(B)/samples/libadd.so)
+	cp vm/tests/hosttest.dex $(B)/samples/apk-host/classes.dex
+	cd $(B)/samples/apk-host && zip -q -X -9 $(abspath $@) classes.dex
+
 # libadd.so + assets/hello.txt, read by test-apk / test-activity.
 $(B)/samples/sample.apk: samples/apk/AndroidManifest.xml samples/apk/hello.txt $(B)/samples/libadd.so
 	$(call build-apk,$(B)/samples/apk,$<,$(B)/samples/libadd.so,samples/apk/hello.txt)

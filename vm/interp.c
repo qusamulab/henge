@@ -1,8 +1,8 @@
 /* The bytecode interpreter: every Dalvik opcode a normal app compiler emits, except
  * invoke-polymorphic / invoke-custom / method handles. */
+#include "arith.h"
 #include "vm.h"
 
-#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -51,6 +51,39 @@ static int32_t find_handler(Thread *t, Method *m, uint32_t dex_pc, Object *exc)
     }
     return -1;
 }
+
+/* regs[d] = regs[a] op regs[b], where k counts from add-int in opcode order: 11 int operations, 11 long,
+ * 5 float, 5 double. Returns 0 for an integer division by zero. */
+static inline __attribute__((always_inline)) int binary_op(uint32_t *regs, unsigned k, uint32_t d, uint32_t a, uint32_t b)
+{
+    if (k < 0x0b)
+        return arith_int(k, (int32_t)regs[a], (int32_t)regs[b], &regs[d]);
+    if (k < 0x16) {
+        k -= 0x0b;
+        uint64_t r;
+        int64_t y = k >= ARITH_SHL ? (int64_t)regs[b] : (int64_t)rw(&regs[b]); /* shift distances are ints */
+        if (!arith_long(k, (int64_t)rw(&regs[a]), y, &r))
+            return 0;
+        ww(&regs[d], r);
+    } else if (k < 0x1b) {
+        regs[d] = f2u(arith_float(k - 0x16, u2f(regs[a]), u2f(regs[b])));
+    } else {
+        ww(&regs[d], d2u(arith_double(k - 0x1b, u2d(rw(&regs[a])), u2d(rw(&regs[b])))));
+    }
+    return 1;
+}
+
+/* x op literal; the subtraction is reversed (rsub-int). */
+static inline __attribute__((always_inline)) int literal_op(unsigned op, uint32_t x, int32_t literal, uint32_t *r)
+{
+    return op == ARITH_SUB ? arith_int(op, literal, (int32_t)x, r) : arith_int(op, (int32_t)x, literal, r);
+}
+
+/* The operations both literal encodings have, and all 32 that binary_op numbers. */
+#define EACH_LITERAL_OP(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7)
+#define EACH_BINARY_OP(X) \
+    EACH_LITERAL_OP(X) X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15) \
+    X(16) X(17) X(18) X(19) X(20) X(21) X(22) X(23) X(24) X(25) X(26) X(27) X(28) X(29) X(30) X(31)
 
 static uint64_t invoke_locked(Thread *t, Method *m, uint32_t *args)
 {
@@ -380,132 +413,25 @@ next:;
     case 0x8e: regs[NA] = (uint16_t)regs[NB]; NEXT(1);
     case 0x8f: regs[NA] = (uint32_t)(int32_t)(int16_t)regs[NB]; NEXT(1);
 
-    default: break;
+    /* Binary operations. The operation is a constant in each case, so binary_op folds to one. */
+#define THREE_REGISTERS(k) case 0x90 + (k): if (!binary_op(regs, k, VA, pc[1] & 0xff, pc[1] >> 8)) goto divide_by_zero; NEXT(2);
+#define TWO_ADDRESS(k) case 0xb0 + (k): if (!binary_op(regs, k, NA, NA, NB)) goto divide_by_zero; NEXT(1);
+    EACH_BINARY_OP(THREE_REGISTERS)
+    EACH_BINARY_OP(TWO_ADDRESS)
+#define LIT16(k) case 0xd0 + (k): if (!literal_op(k, regs[NB], S16(1), &regs[NA])) goto divide_by_zero; NEXT(2);
+#define LIT8(k) case 0xd8 + (k): if (!literal_op(k, regs[pc[1] & 0xff], (int8_t)(pc[1] >> 8), &regs[VA])) goto divide_by_zero; NEXT(2);
+    EACH_LITERAL_OP(LIT16)
+    EACH_LITERAL_OP(LIT8) LIT8(ARITH_SHL) LIT8(ARITH_SHR) LIT8(ARITH_USHR)
+
+    default: {
+        char msg[64];
+        snprintf(msg, sizeof msg, "opcode 0x%02x in %s", inst & 0xff, m->sig);
+        THROW_NEW("Ljava/lang/UnsupportedOperationException;", msg);
+    }
     }
 
-    /* binary operations: 0x90-0xaf (three registers), 0xb0-0xcf (two address), 0xd0-0xe2 (literal) */
-    {
-        uint8_t op = inst & 0xff;
-        if (op >= 0x90 && op <= 0xaf) {
-            uint32_t d = VA, a = pc[1] & 0xff, b = pc[1] >> 8;
-            uint8_t k = op - 0x90;
-            if (k <= 0x0a) { /* int */
-                int32_t x = (int32_t)regs[a], y = (int32_t)regs[b];
-                switch (k) {
-                case 0: regs[d] = (uint32_t)(x + y); break;
-                case 1: regs[d] = (uint32_t)(x - y); break;
-                case 2: regs[d] = (uint32_t)((uint32_t)x * (uint32_t)y); break;
-                case 3: if (!y) THROW_NEW("Ljava/lang/ArithmeticException;", "divide by zero"); regs[d] = (uint32_t)(y == -1 ? -(uint32_t)x : (uint32_t)(x / y)); break;
-                case 4: if (!y) THROW_NEW("Ljava/lang/ArithmeticException;", "divide by zero"); regs[d] = (uint32_t)(y == -1 ? 0 : x % y); break;
-                case 5: regs[d] = (uint32_t)(x & y); break;
-                case 6: regs[d] = (uint32_t)(x | y); break;
-                case 7: regs[d] = (uint32_t)(x ^ y); break;
-                case 8: regs[d] = (uint32_t)x << (y & 31); break;
-                case 9: regs[d] = (uint32_t)(x >> (y & 31)); break;
-                default: regs[d] = (uint32_t)x >> (y & 31); break;
-                }
-            } else if (k <= 0x15) { /* long */
-                int64_t x = (int64_t)rw(&regs[a]);
-                int64_t y = k >= 0x13 ? (int64_t)regs[b] : (int64_t)rw(&regs[b]);
-                uint64_t r;
-                switch (k - 0x0b) {
-                case 0: r = (uint64_t)(x + y); break;
-                case 1: r = (uint64_t)(x - y); break;
-                case 2: r = (uint64_t)x * (uint64_t)y; break;
-                case 3: if (!y) THROW_NEW("Ljava/lang/ArithmeticException;", "divide by zero"); r = y == -1 ? -(uint64_t)x : (uint64_t)(x / y); break;
-                case 4: if (!y) THROW_NEW("Ljava/lang/ArithmeticException;", "divide by zero"); r = y == -1 ? 0 : (uint64_t)(x % y); break;
-                case 5: r = (uint64_t)(x & y); break;
-                case 6: r = (uint64_t)(x | y); break;
-                case 7: r = (uint64_t)(x ^ y); break;
-                case 8: r = (uint64_t)x << (y & 63); break;
-                case 9: r = (uint64_t)(x >> (y & 63)); break;
-                default: r = (uint64_t)x >> (y & 63); break;
-                }
-                ww(&regs[d], r);
-            } else if (k <= 0x1a) { /* float */
-                float x = u2f(regs[a]), y = u2f(regs[b]), r;
-                switch (k - 0x16) { case 0: r = x + y; break; case 1: r = x - y; break; case 2: r = x * y; break; case 3: r = x / y; break; default: r = fmodf(x, y); break; }
-                regs[d] = f2u(r);
-            } else { /* double */
-                double x = u2d(rw(&regs[a])), y = u2d(rw(&regs[b])), r;
-                switch (k - 0x1b) { case 0: r = x + y; break; case 1: r = x - y; break; case 2: r = x * y; break; case 3: r = x / y; break; default: r = fmod(x, y); break; }
-                ww(&regs[d], d2u(r));
-            }
-            NEXT(2);
-        }
-        if (op >= 0xb0 && op <= 0xcf) {
-            uint32_t d = NA, b = NB;
-            uint8_t k = op - 0xb0;
-            if (k <= 0x0a) {
-                int32_t x = (int32_t)regs[d], y = (int32_t)regs[b];
-                switch (k) {
-                case 0: regs[d] = (uint32_t)(x + y); break;
-                case 1: regs[d] = (uint32_t)(x - y); break;
-                case 2: regs[d] = (uint32_t)((uint32_t)x * (uint32_t)y); break;
-                case 3: if (!y) THROW_NEW("Ljava/lang/ArithmeticException;", "divide by zero"); regs[d] = (uint32_t)(y == -1 ? -(uint32_t)x : (uint32_t)(x / y)); break;
-                case 4: if (!y) THROW_NEW("Ljava/lang/ArithmeticException;", "divide by zero"); regs[d] = (uint32_t)(y == -1 ? 0 : x % y); break;
-                case 5: regs[d] = (uint32_t)(x & y); break;
-                case 6: regs[d] = (uint32_t)(x | y); break;
-                case 7: regs[d] = (uint32_t)(x ^ y); break;
-                case 8: regs[d] = (uint32_t)x << (y & 31); break;
-                case 9: regs[d] = (uint32_t)(x >> (y & 31)); break;
-                default: regs[d] = (uint32_t)x >> (y & 31); break;
-                }
-            } else if (k <= 0x15) {
-                int64_t x = (int64_t)rw(&regs[d]);
-                int64_t y = k >= 0x13 ? (int64_t)regs[b] : (int64_t)rw(&regs[b]);
-                uint64_t r;
-                switch (k - 0x0b) {
-                case 0: r = (uint64_t)(x + y); break;
-                case 1: r = (uint64_t)(x - y); break;
-                case 2: r = (uint64_t)x * (uint64_t)y; break;
-                case 3: if (!y) THROW_NEW("Ljava/lang/ArithmeticException;", "divide by zero"); r = y == -1 ? -(uint64_t)x : (uint64_t)(x / y); break;
-                case 4: if (!y) THROW_NEW("Ljava/lang/ArithmeticException;", "divide by zero"); r = y == -1 ? 0 : (uint64_t)(x % y); break;
-                case 5: r = (uint64_t)(x & y); break;
-                case 6: r = (uint64_t)(x | y); break;
-                case 7: r = (uint64_t)(x ^ y); break;
-                case 8: r = (uint64_t)x << (y & 63); break;
-                case 9: r = (uint64_t)(x >> (y & 63)); break;
-                default: r = (uint64_t)x >> (y & 63); break;
-                }
-                ww(&regs[d], r);
-            } else if (k <= 0x1a) {
-                float x = u2f(regs[d]), y = u2f(regs[b]), r;
-                switch (k - 0x16) { case 0: r = x + y; break; case 1: r = x - y; break; case 2: r = x * y; break; case 3: r = x / y; break; default: r = fmodf(x, y); break; }
-                regs[d] = f2u(r);
-            } else {
-                double x = u2d(rw(&regs[d])), y = u2d(rw(&regs[b])), r;
-                switch (k - 0x1b) { case 0: r = x + y; break; case 1: r = x - y; break; case 2: r = x * y; break; case 3: r = x / y; break; default: r = fmod(x, y); break; }
-                ww(&regs[d], d2u(r));
-            }
-            NEXT(1);
-        }
-        if (op >= 0xd0 && op <= 0xe2) {
-            int is16 = op <= 0xd7;
-            uint32_t d = NA, b = NB;
-            int32_t lit, x;
-            if (is16) { lit = S16(1); x = (int32_t)regs[b]; }
-            else { d = VA; b = pc[1] & 0xff; lit = (int8_t)(pc[1] >> 8); x = (int32_t)regs[b]; }
-            uint8_t k = is16 ? op - 0xd0 : op - 0xd8;
-            switch (k) {
-            case 0: regs[d] = (uint32_t)(x + lit); break;
-            case 1: regs[d] = (uint32_t)(lit - x); break; /* rsub */
-            case 2: regs[d] = (uint32_t)((uint32_t)x * (uint32_t)lit); break;
-            case 3: if (!lit) THROW_NEW("Ljava/lang/ArithmeticException;", "divide by zero"); regs[d] = (uint32_t)(lit == -1 ? -(uint32_t)x : (uint32_t)(x / lit)); break;
-            case 4: if (!lit) THROW_NEW("Ljava/lang/ArithmeticException;", "divide by zero"); regs[d] = (uint32_t)(lit == -1 ? 0 : x % lit); break;
-            case 5: regs[d] = (uint32_t)(x & lit); break;
-            case 6: regs[d] = (uint32_t)(x | lit); break;
-            case 7: regs[d] = (uint32_t)(x ^ lit); break;
-            case 8: regs[d] = (uint32_t)x << (lit & 31); break;
-            case 9: regs[d] = (uint32_t)(x >> (lit & 31)); break;
-            default: regs[d] = (uint32_t)x >> (lit & 31); break;
-            }
-            NEXT(2);
-        }
-        char msg[64];
-        snprintf(msg, sizeof msg, "opcode 0x%02x in %s", op, m->sig);
-        vm_throw(t, "Ljava/lang/UnsupportedOperationException;", msg);
-    }
+divide_by_zero:
+    vm_throw(t, "Ljava/lang/ArithmeticException;", "divide by zero");
 
 exception: {
         Ref er = t->exception;

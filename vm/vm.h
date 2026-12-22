@@ -288,6 +288,9 @@ static inline uint32_t vm_elem_size(char kind)
     }
 }
 
+/* Registers (32-bit words) a value of this type takes; `type` starts its descriptor. */
+static inline uint32_t vm_type_words(char type) { return type == 'J' || type == 'D' ? 2 : 1; }
+
 /* Register bits <-> float / double. */
 static inline float u2f(uint32_t v) { float f; __builtin_memcpy(&f, &v, 4); return f; }
 static inline uint32_t f2u(float f) { uint32_t v; __builtin_memcpy(&v, &f, 4); return v; }
