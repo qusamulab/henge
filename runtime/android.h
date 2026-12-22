@@ -1,4 +1,4 @@
-/* Android NDK objects implemented by the shim (shim_android.c). */
+/* Android NDK objects implemented by the shim (android/). */
 #ifndef HENGE_ANDROID_H
 #define HENGE_ANDROID_H
 
@@ -38,6 +38,11 @@ struct ALooper {
     struct hr_looper_ready *pending; /* ready callback-less fds, handed out one per poll */
     size_t npending, pending_pos;
 };
+
+/* looper.c. Adding an fd replaces its previous registration. */
+int hr_looper_add_fd(struct ALooper *l, int fd, int ident, int events, hr_looper_cb cb, void *data);
+int hr_looper_remove_fd(struct ALooper *l, int fd);
+void hr_set_nonblock(int fd);
 
 /* An input event (AInputEvent*): a motion event with up to HR_MAX_POINTERS touches, or a key event. */
 #define HR_MAX_POINTERS 10

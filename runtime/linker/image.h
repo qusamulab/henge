@@ -11,4 +11,7 @@ int hr_image_layout(const struct mach_header *mh, uint64_t *shift,
 int hr_setup_island(const struct mach_header *mh, const struct henge_island_hdr *is, uint64_t size,
                     const char *path, char *err, size_t errlen);
 
+/* linker.c: links an image dyld has already mapped (caller holds hr_lock). */
+henge_image *hr_link_locked(const char *path, char *err, size_t errlen);
+
 #endif
