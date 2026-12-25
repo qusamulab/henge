@@ -55,6 +55,11 @@ void hr_set_nonblock(int fd);
 #define AL_SOURCE_TOUCHSCREEN 0x1002
 #define AL_SOURCE_KEYBOARD 0x101
 
+struct hr_pointer {
+    int id;
+    float x, y;
+};
+
 struct AInputEvent {
     int type;
     int source;
@@ -62,11 +67,24 @@ struct AInputEvent {
     int key_code, meta_state; /* key events */
     int64_t down_time_ns, event_time_ns;
     int npointers;
-    struct {
-        int id;
-        float x, y;
-    } pointers[HR_MAX_POINTERS];
+    struct hr_pointer pointers[HR_MAX_POINTERS];
 };
+
+/* AMOTION_EVENT_ACTION_*; the pointer actions carry the finger's index in bits 8-15. */
+enum {
+    HR_MOTION_DOWN = 0, HR_MOTION_UP = 1, HR_MOTION_MOVE = 2, HR_MOTION_CANCEL = 3,
+    HR_MOTION_POINTER_DOWN = 5, HR_MOTION_POINTER_UP = 6,
+};
+
+/* touches.c: the fingers that are down. update records a touch (phase: enum henge_touch_phase) and
+ * returns its action and finger index, or -1 to ignore it. A lifted finger is still part of its own
+ * event, so finish drops it once the event has been built. */
+struct hr_touches {
+    int count;
+    struct hr_pointer fingers[HR_MAX_POINTERS];
+};
+int hr_touches_update(struct hr_touches *t, int phase, int id, float x, float y, int *index);
+void hr_touches_finish(struct hr_touches *t, int phase, int index);
 
 /* The object behind AInputQueue*: a FIFO of events plus a pipe whose read end is registered with the
  * looper, one byte per queued event. */

@@ -48,15 +48,16 @@ static const struct {
 } k_tables[] = {
     {hr_shim_core, &hr_shim_core_count},
     {hr_shim_dl, &hr_shim_dl_count},
+    {hr_shim_pthread, &hr_shim_pthread_count},
     {hr_shim_posix, &hr_shim_posix_count},
+    {hr_shim_printf, &hr_shim_printf_count},
+    {hr_shim_locale, &hr_shim_locale_count},
     {hr_shim_log, &hr_shim_log_count},
     {hr_shim_looper, &hr_shim_looper_count},
     {hr_shim_input, &hr_shim_input_count},
     {hr_shim_window, &hr_shim_window_count},
     {hr_shim_configuration, &hr_shim_configuration_count},
     {hr_shim_assets, &hr_shim_assets_count},
-    {hr_shim_libc, &hr_shim_libc_count},
-    {hr_shim_cxx, &hr_shim_cxx_count},
     {hr_shim_generated, &hr_shim_generated_count},
 };
 /* Tables added at run time by the host (henge_shim_register). */

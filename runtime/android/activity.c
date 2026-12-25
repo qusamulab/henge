@@ -16,13 +16,6 @@
 #define WINDOW_FORMAT_RGBA_8888 1
 #define SDK_VERSION 35
 
-#define MOTION_DOWN 0
-#define MOTION_UP 1
-#define MOTION_MOVE 2
-#define MOTION_CANCEL 3
-#define MOTION_POINTER_DOWN 5
-#define MOTION_POINTER_UP 6
-
 struct henge_activity {
     struct hr_native_activity a;
     struct hr_native_activity_callbacks cb;
@@ -31,12 +24,8 @@ struct henge_activity {
     struct AAssetManager *assets;
     char *data_path;
 
-    pthread_mutex_t touch_lock;
-    int nfingers;
-    struct {
-        int id;
-        float x, y;
-    } fingers[HR_MAX_POINTERS];
+    pthread_mutex_t input_lock; /* guards what follows, up to finished */
+    struct hr_touches touches;
     int64_t down_time_ns, key_down_time_ns;
     int meta_state;
     atomic_int finished;
@@ -77,7 +66,7 @@ henge_activity *henge_activity_start(henge_image *lib, const struct henge_activi
         h->assets = hr_asset_manager_new(opts->apk_path);
         hr_asset_manager_set_default(h->assets);
     }
-    pthread_mutex_init(&h->touch_lock, NULL);
+    pthread_mutex_init(&h->input_lock, NULL);
     h->window.width = opts->width > 0 ? opts->width : PLACEHOLDER_WIDTH;
     h->window.height = opts->height > 0 ? opts->height : PLACEHOLDER_HEIGHT;
     h->window.format = WINDOW_FORMAT_RGBA_8888;
@@ -116,50 +105,19 @@ void henge_activity_touch(henge_activity *h, enum henge_touch_phase phase, int i
     if (!h)
         return;
     struct AInputEvent ev = {.type = AL_INPUT_TYPE_MOTION, .source = AL_SOURCE_TOUCHSCREEN};
-    pthread_mutex_lock(&h->touch_lock);
-    int idx = -1;
-    for (int i = 0; i < h->nfingers; i++)
-        if (h->fingers[i].id == id)
-            idx = i;
-    int64_t now = now_ns();
-
-    if (phase == HENGE_TOUCH_BEGAN) {
-        if (idx >= 0 || h->nfingers == HR_MAX_POINTERS) {
-            pthread_mutex_unlock(&h->touch_lock);
-            return;
-        }
-        idx = h->nfingers++;
-        h->fingers[idx].id = id;
-        if (idx == 0) h->down_time_ns = now;
-        ev.action = idx == 0 ? MOTION_DOWN : MOTION_POINTER_DOWN | (idx << 8);
-    } else if (idx < 0) {
-        pthread_mutex_unlock(&h->touch_lock);
-        return;
-    } else {
-        ev.action = phase == HENGE_TOUCH_MOVED   ? MOTION_MOVE
-                    : phase == HENGE_TOUCH_ENDED ? (h->nfingers == 1 ? MOTION_UP : MOTION_POINTER_UP | (idx << 8))
-                                                 : MOTION_CANCEL;
+    int index;
+    pthread_mutex_lock(&h->input_lock);
+    ev.action = hr_touches_update(&h->touches, (int)phase, id, x, y, &index);
+    if (ev.action >= 0) {
+        ev.event_time_ns = now_ns();
+        if (ev.action == HR_MOTION_DOWN) h->down_time_ns = ev.event_time_ns;
+        ev.down_time_ns = h->down_time_ns;
+        ev.npointers = h->touches.count;
+        memcpy(ev.pointers, h->touches.fingers, (size_t)ev.npointers * sizeof ev.pointers[0]);
+        hr_touches_finish(&h->touches, (int)phase, index);
     }
-    h->fingers[idx].x = x;
-    h->fingers[idx].y = y;
-
-    ev.down_time_ns = h->down_time_ns;
-    ev.event_time_ns = now;
-    ev.npointers = h->nfingers;
-    for (int i = 0; i < h->nfingers; i++) {
-        ev.pointers[i].id = h->fingers[i].id;
-        ev.pointers[i].x = h->fingers[i].x;
-        ev.pointers[i].y = h->fingers[i].y;
-    }
-    /* the finger that went up is still in this event; drop it afterwards */
-    if (phase == HENGE_TOUCH_ENDED) {
-        memmove(&h->fingers[idx], &h->fingers[idx + 1], (size_t)(h->nfingers - idx - 1) * sizeof h->fingers[0]);
-        h->nfingers--;
-    } else if (phase == HENGE_TOUCH_CANCELLED) {
-        h->nfingers = 0;
-    }
-    pthread_mutex_unlock(&h->touch_lock);
-    hr_input_queue_push(h->queue, &ev);
+    pthread_mutex_unlock(&h->input_lock);
+    if (ev.action >= 0) hr_input_queue_push(h->queue, &ev);
 }
 
 void henge_activity_key(henge_activity *h, int key_code, int down)
@@ -168,11 +126,11 @@ void henge_activity_key(henge_activity *h, int key_code, int down)
         return;
     struct AInputEvent ev = {.type = AL_INPUT_TYPE_KEY, .source = AL_SOURCE_KEYBOARD, .key_code = key_code,
                              .action = down ? AL_KEY_ACTION_DOWN : AL_KEY_ACTION_UP, .event_time_ns = now_ns()};
-    pthread_mutex_lock(&h->touch_lock);
+    pthread_mutex_lock(&h->input_lock);
     if (down) h->key_down_time_ns = ev.event_time_ns;
     ev.down_time_ns = h->key_down_time_ns;
     ev.meta_state = h->meta_state = hr_key_meta(h->meta_state, key_code, down);
-    pthread_mutex_unlock(&h->touch_lock);
+    pthread_mutex_unlock(&h->input_lock);
     hr_input_queue_push(h->queue, &ev);
 }
 
@@ -197,7 +155,7 @@ void henge_activity_stop(henge_activity *h)
     hr_asset_manager_set_default(NULL);
     hr_asset_manager_free(h->assets);
     hr_input_queue_free(h->queue);
-    pthread_mutex_destroy(&h->touch_lock);
+    pthread_mutex_destroy(&h->input_lock);
     free(h->data_path);
     free(h);
 }
