@@ -1,4 +1,4 @@
-/* Threads: the global lock, parking, Java monitors, and java.lang.Thread on pthreads.
+/* Threads: the global lock, parking, and java.lang.Thread on pthreads. monitors.c has the monitors.
  *
  * One thread interprets at a time. The lock changes hands at safepoints (backward branches and calls,
  * vm_safepoint) and around anything that blocks (vm_suspend / vm_resume), so Java methods without loops
@@ -13,7 +13,6 @@
 #define YIELD_INTERVAL 1000          /* contended safepoints between handing the lock over */
 #define JAVA_STACK_BYTES (8u << 20)  /* native stack; only touched pages cost memory */
 #define MAX_THREAD_ID ((1u << OBJ_OWNER_BITS) - 1)
-#define MAX_LOCK_COUNT ((1u << OBJ_COUNT_BITS) - 1)
 
 /* ---- the global lock ---- */
 
@@ -111,11 +110,9 @@ Thread *vm_attach_thread(VM *vm)
     return t;
 }
 
-static void release_monitors(Thread *t);
-
 void vm_unlink_thread(Thread *t)
 {
-    release_monitors(t);
+    vm_release_monitors(t);
     Thread **link = &t->vm->threads;
     while (*link != t) link = &(*link)->next;
     *link = t->next;
@@ -123,10 +120,9 @@ void vm_unlink_thread(Thread *t)
 
 /* ---- parking ---- */
 
-static int64_t now_ns(void) { return (int64_t)clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+int64_t vm_now_ns(void) { return (int64_t)clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
 
-/* A wakeup that comes before the park is kept. Callers loop: wakeups may also be spurious. */
-static void park(Thread *t, int64_t ns)
+void vm_park(Thread *t, int64_t ns)
 {
     unsigned depth = vm_suspend(t);
     pthread_mutex_lock(&t->park_lock);
@@ -141,7 +137,7 @@ static void park(Thread *t, int64_t ns)
     vm_resume(t, depth);
 }
 
-static void unpark(Thread *t)
+void vm_unpark(Thread *t)
 {
     pthread_mutex_lock(&t->park_lock);
     t->permit = 1;
@@ -149,22 +145,21 @@ static void unpark(Thread *t)
     pthread_mutex_unlock(&t->park_lock);
 }
 
-static void unpark_all(VM *vm) { for (Thread *t = vm->threads; t; t = t->next) unpark(t); }
+static void unpark_all(VM *vm) { for (Thread *t = vm->threads; t; t = t->next) vm_unpark(t); }
 
-/* The end of a wait of ms milliseconds (0 = never, as INT64_MAX). */
-static int64_t deadline_after(int64_t ms)
+int64_t vm_deadline_after(int64_t ms)
 {
-    int64_t now = now_ns();
+    int64_t now = vm_now_ns();
     return ms <= 0 || ms > (INT64_MAX - now) / 1000000 ? INT64_MAX : now + ms * 1000000;
 }
-static void park_until(Thread *t, int64_t deadline)
+void vm_park_until(Thread *t, int64_t deadline)
 {
-    int64_t left = deadline - now_ns();
-    if (deadline == INT64_MAX) park(t, -1);
-    else if (left > 0) park(t, left);
+    int64_t left = deadline - vm_now_ns();
+    if (deadline == INT64_MAX) vm_park(t, -1);
+    else if (left > 0) vm_park(t, left);
 }
 
-static int throw_interrupted(Thread *t)
+int vm_throw_interrupted(Thread *t)
 {
     t->interrupted = 0;
     vm_throw(t, "Ljava/lang/InterruptedException;", NULL);
@@ -173,134 +168,12 @@ static int throw_interrupted(Thread *t)
 
 void vm_sleep(Thread *t, int64_t ms)
 {
-    int64_t deadline = ms > 0 ? deadline_after(ms) : 0;
+    int64_t deadline = ms > 0 ? vm_deadline_after(ms) : 0;
     for (;;) {
         if (vm_thread_stopping(t)) { t->exception = t->vm->stop_error; return; }
-        if (t->interrupted) { throw_interrupted(t); return; }
-        if (now_ns() >= deadline) return;
-        park_until(t, deadline);
-    }
-}
-
-/* ---- monitors: owner and count live in the object header, waiters in one short list ---- */
-
-struct wait_node {
-    Thread *t;
-    Ref object;
-    int in_wait;   /* in Object.wait, rather than entering */
-    int notified;
-    struct wait_node *next;
-};
-
-static void add_waiter(VM *vm, struct wait_node *n)
-{
-    struct wait_node **tail = &vm->waiters;
-    while (*tail) tail = &(*tail)->next;
-    *tail = n;
-}
-static void remove_waiter(VM *vm, struct wait_node *n)
-{
-    struct wait_node **link = &vm->waiters;
-    while (*link != n) link = &(*link)->next;
-    *link = n->next;
-}
-static void wake_entrant(VM *vm, Ref object)
-{
-    for (struct wait_node *n = vm->waiters; n; n = n->next)
-        if (n->object == object && !n->in_wait) { unpark(n->t); return; }
-}
-
-/* Takes a monitor nobody else owns, or waits for it, then sets its count. */
-static int acquire(Thread *t, Ref r, unsigned count)
-{
-    Object *o = vm_obj(t->vm, r);
-    if (o->lock_owner) {
-        struct wait_node node = {.t = t, .object = r};
-        add_waiter(t->vm, &node);
-        while (o->lock_owner && !vm_thread_stopping(t)) park(t, -1);
-        remove_waiter(t->vm, &node);
-        if (o->lock_owner || vm_thread_stopping(t)) {
-            /* The wakeup may have been meant for the next in line. */
-            if (!o->lock_owner) wake_entrant(t->vm, r);
-            t->exception = t->vm->stop_error;
-            return -1;
-        }
-    }
-    o->lock_owner = t->id;
-    o->lock_count = count;
-    t->monitors++;
-    return 0;
-}
-
-static void release(Thread *t, Ref r)
-{
-    Object *o = vm_obj(t->vm, r);
-    o->lock_owner = o->lock_count = 0;
-    t->monitors--;
-    wake_entrant(t->vm, r);
-}
-
-int vm_monitor_enter(Thread *t, Ref r)
-{
-    Object *o = vm_obj(t->vm, r);
-    if (o->lock_owner != t->id) return acquire(t, r, 1);
-    if (o->lock_count == MAX_LOCK_COUNT) {
-        vm_throw(t, "Ljava/lang/IllegalMonitorStateException;", "monitor entered too often");
-        return -1;
-    }
-    o->lock_count++;
-    return 0;
-}
-
-static int check_owner(Thread *t, Ref r)
-{
-    if (vm_obj(t->vm, r)->lock_owner == t->id) return 0;
-    vm_throw(t, "Ljava/lang/IllegalMonitorStateException;", "the current thread does not own the monitor");
-    return -1;
-}
-
-int vm_monitor_exit(Thread *t, Ref r)
-{
-    if (check_owner(t, r) != 0) return -1;
-    Object *o = vm_obj(t->vm, r);
-    if (o->lock_count > 1) o->lock_count--;
-    else release(t, r);
-    return 0;
-}
-
-void vm_monitor_wait(Thread *t, Ref r, int64_t ms)
-{
-    if (check_owner(t, r) != 0) return;
-    if (ms < 0) { vm_throw(t, "Ljava/lang/IllegalArgumentException;", "negative timeout"); return; }
-    if (t->interrupted) { throw_interrupted(t); return; }
-    int64_t deadline = deadline_after(ms);
-    unsigned count = vm_obj(t->vm, r)->lock_count;
-    struct wait_node node = {.t = t, .object = r, .in_wait = 1};
-    add_waiter(t->vm, &node);
-    release(t, r);
-    while (!node.notified && !t->interrupted && !vm_thread_stopping(t) && now_ns() < deadline) park_until(t, deadline);
-    remove_waiter(t->vm, &node);
-    if (acquire(t, r, count) == 0 && !node.notified && t->interrupted) throw_interrupted(t);
-}
-
-void vm_monitor_notify(Thread *t, Ref r, int all)
-{
-    if (check_owner(t, r) != 0) return;
-    for (struct wait_node *n = t->vm->waiters; n; n = n->next) {
-        if (n->object != r || !n->in_wait || n->notified) continue;
-        n->notified = 1;
-        unpark(n->t);
-        if (!all) return;
-    }
-}
-
-/* A thread that ends while it owns monitors (it was stopped, or a native thread detached). */
-static void release_monitors(Thread *t)
-{
-    VM *vm = t->vm;
-    for (Ref r = 1; t->monitors && r < vm->table_size; r++) {
-        Object *o = vm_obj(vm, r);
-        if (o && o->lock_owner == t->id) release(t, r);
+        if (t->interrupted) { vm_throw_interrupted(t); return; }
+        if (vm_now_ns() >= deadline) return;
+        vm_park_until(t, deadline);
     }
 }
 
@@ -309,7 +182,7 @@ static void release_monitors(Thread *t)
 void vm_await_class(Thread *t, Class *c)
 {
     t->vm->class_waiters++;
-    while (c->state == 2 && !vm_thread_stopping(t)) park(t, -1);
+    while (c->state == CLASS_INITIALIZING && !vm_thread_stopping(t)) vm_park(t, -1);
     t->vm->class_waiters--;
 }
 void vm_class_ready(VM *vm) { if (vm->class_waiters) unpark_all(vm); }
@@ -340,7 +213,7 @@ static void *java_main(void *arg)
     vm_unlink_thread(t);
     t->next = vm->finished;
     vm->finished = t;
-    if (vm->stop_waiter) unpark(vm->stop_waiter);
+    if (vm->stop_waiter) vm_unpark(vm->stop_waiter);
     vm_leave(t);
     return NULL;
 }
@@ -374,7 +247,7 @@ void vm_interrupt(VM *vm, Ref thread_obj)
     Thread *t = thread_for(vm, thread_obj);
     if (!t) return;
     t->interrupted = 1;
-    unpark(t);
+    vm_unpark(t);
 }
 int vm_is_interrupted(VM *vm, Ref thread_obj)
 {
@@ -386,16 +259,16 @@ int vm_stop_java_threads(Thread *self, int timeout_ms)
 {
     VM *vm = self->vm;
     vm_enter(self);
-    int64_t deadline = deadline_after(timeout_ms);
+    int64_t deadline = vm_deadline_after(timeout_ms);
     vm->stopping = 1;
     vm->stop_waiter = self;
     int running;
     for (;;) {
         running = 0;
         for (Thread *t = vm->threads; t; t = t->next)
-            if (t->java) { running++; unpark(t); }
-        if (!running || now_ns() >= deadline) break;
-        park_until(self, deadline);
+            if (t->java) { running++; vm_unpark(t); }
+        if (!running || vm_now_ns() >= deadline) break;
+        vm_park_until(self, deadline);
     }
     vm->stop_waiter = NULL;
     reap(vm);

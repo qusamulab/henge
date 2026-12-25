@@ -1,7 +1,6 @@
 /* henge-vm: a small Dalvik bytecode interpreter, enough to run simple Kotlin / Java apps whose
  * java.* and android.* classes are provided by henge itself (vm/core). Not ART: no JIT, no AOT, no
- * full class library, one global lock
- * (threads take turns, see threads.c).
+ * full class library, one global lock (threads take turns, see threads.c).
  *
  * Object references are 32-bit handles into a table (dex registers are 32 bits wide). */
 #ifndef HENGE_VM_H
@@ -11,6 +10,8 @@
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
+
+#include "henge/vm_host.h"
 
 typedef uint32_t Ref; /* 0 = null */
 
@@ -79,6 +80,9 @@ struct Method {
     uint16_t arg_words;  /* receiver + parameter words */
 };
 
+/* In order: every state from CLASS_INITIALIZED on is final. */
+enum class_state { CLASS_LOADED, CLASS_LINKED, CLASS_INITIALIZING, CLASS_INITIALIZED, CLASS_ERROR };
+
 struct Class {
     VM *vm;
     const char *name;     /* descriptor, e.g. "Lfoo/Bar;" */
@@ -88,8 +92,8 @@ struct Class {
     Class **interfaces;
     uint16_t ninterfaces;
     uint32_t access;
-    int state;            /* 0 loaded, 1 linked, 2 initializing, 3 initialized, 4 error */
-    Thread *init_thread;  /* while state is 2 */
+    enum class_state state;
+    Thread *init_thread;  /* while CLASS_INITIALIZING */
     Field *fields;        /* instance fields declared here, then static ones */
     uint16_t nfields, ninstance;
     uint32_t inst_words;  /* instance size in words, including inherited */
@@ -201,10 +205,19 @@ struct VM {
     char errbuf[512];
 };
 
-/* ---- API ---- */
+/* ---- lifecycle ---- */
 
 VM *vm_create(void); /* NULL if the process already has a live VM */
 int vm_add_dex(VM *vm, const uint8_t *data, size_t size, char *err, size_t errlen); /* takes a borrowed buffer */
+/* Frees pure-Java VMs. A VM that has loaded native libraries is retained until process exit:
+ * native code can keep JavaVM pointers. Its caller-owned DEX buffers must remain alive too. */
+void vm_destroy(VM *vm);
+
+const uint8_t *vm_core_dex(size_t *size);    /* henge-core.dex, embedded */
+const uint8_t *vm_android_dex(size_t *size); /* henge-android.dex, embedded */
+
+/* ---- threads and the interpreter lock ---- */
+
 Thread *vm_main_thread(VM *vm);
 Thread *vm_attach_thread(VM *vm);
 void vm_enter(Thread *t);
@@ -217,72 +230,79 @@ void vm_safepoint(Thread *t);
 /* Ends all threads created by Java code, e.g. before the VM goes away. Returns how many are still
  * running (in native code) after timeout_ms; the VM must then be kept. */
 int vm_stop_java_threads(Thread *self, int timeout_ms);
-uint64_t vm_jni_invoke(Thread *t, Method *method, uint32_t *args);
-int vm_jni_init(VM *vm);
-int vm_jni_has_libraries(VM *vm);
-void vm_jni_destroy(VM *vm);
-void vm_jni_sweep_weak(VM *vm);
-void vm_jni_thread_exit(Thread *t); /* drops its local references */
-void *vm_jni_env(Thread *t);
-void *vm_java_vm(VM *vm);
-int vm_jni_load(Thread *t, const char *name);
+
+/* ---- classes and members ---- */
 
 Class *vm_find_class(VM *vm, const char *descriptor); /* NULL if missing; applies the java.* remap */
-Method *vm_find_method(Class *cls, const char *name, const char *proto); /* proto "(II)V"; searches supers */
+Class *vm_array_class(VM *vm, const char *descriptor); /* "[I", "[Ljava/lang/String;" */
+Class *vm_primitive_class(VM *vm, char desc); /* "int" -> 'I' ... */
 int vm_init_class(Thread *t, Class *cls);
+Ref vm_class_object(Thread *t, Class *cls);
+int vm_instance_of(Class *obj_cls, Class *target);
+
+Method *vm_find_method(Class *cls, const char *name, const char *proto); /* proto "(II)V"; searches supers */
+Method *vm_lookup_virtual(Class *cls, const char *sig);
+uint32_t vm_field_offset(Class *cls, const char *name); /* instance field word offset, or UINT32_MAX */
+
+const char *vm_intern(VM *vm, const char *s);
+uint16_t vm_sig_arg_words(const char *sig, int is_static);
+
+/* The slow paths of vm_resolve_* below. */
+Class *vm_resolve_type_slow(Thread *t, Dex *dex, uint32_t type_idx);
+Method *vm_resolve_method_slow(Thread *t, Dex *dex, uint32_t method_idx);
+Field *vm_resolve_field_slow(Thread *t, Dex *dex, uint32_t field_idx);
+
+/* ---- calls and exceptions ---- */
+
 uint64_t vm_invoke(Thread *t, Method *m, uint32_t *args); /* args: receiver + params as words */
 uint64_t vm_call_static(Thread *t, const char *cls, const char *name, const char *proto, uint32_t *args);
+void vm_throw(Thread *t, const char *exception_class, const char *message);
+
+/* ---- the heap ---- */
 
 Ref vm_new_object(Thread *t, Class *cls);
 Ref vm_new_array(Thread *t, Class *array_cls, uint32_t length);
+size_t vm_pin(VM *vm, Ref r); /* keeps r alive; the result is for vm_unpin */
+void vm_unpin(VM *vm, size_t pin);
+void vm_gc(Thread *t);
+
 Ref vm_new_string_utf8(Thread *t, const char *s);
 Ref vm_new_string_utf16(Thread *t, const uint16_t *chars, uint32_t n);
 uint32_t vm_string_hash(Object *s); /* Java String.hashCode, cached */
 char *vm_string_utf8(VM *vm, Ref r); /* malloc'd */
 Ref vm_intern_string(Thread *t, Ref s);
 void vm_string_set(VM *vm, Ref r, const uint16_t *chars, uint32_t n); /* String constructors: replace a placeholder's contents */
-Class *vm_array_class(VM *vm, const char *descriptor); /* "[I", "[Ljava/lang/String;" */
-
-void vm_throw(Thread *t, const char *exception_class, const char *message);
-size_t vm_pin(VM *vm, Ref r); /* keeps r alive; the result is for vm_unpin */
-void vm_unpin(VM *vm, size_t pin);
-void vm_gc(Thread *t);
-
-const char *vm_intern(VM *vm, const char *s);
-Method *vm_lookup_virtual(Class *cls, const char *sig);
-int vm_instance_of(Class *obj_cls, Class *target);
-Class *vm_resolve_type_slow(Thread *t, Dex *dex, uint32_t type_idx);
-uint16_t vm_sig_arg_words(const char *sig, int is_static);
-Ref vm_class_object(Thread *t, Class *cls);
-Class *vm_primitive_class(VM *vm, char desc); /* "int" -> 'I' ... */
-
-Method *vm_resolve_method_slow(Thread *t, Dex *dex, uint32_t method_idx);
-Field *vm_resolve_field_slow(Thread *t, Dex *dex, uint32_t field_idx);
 
 /* java.nio.Buffer memory: where the next element is, and where a direct buffer starts (NULL and
  * capacity -1 for any other object). */
 void *vm_buffer_position(Thread *t, Ref buffer);
 void *vm_direct_buffer(Thread *t, Ref buffer, int64_t *capacity);
 
-uint32_t vm_field_offset(Class *cls, const char *name); /* instance field word offset, or UINT32_MAX */
-extern void (*vm_android_log)(int prio, const char *tag, const char *msg);
-extern void (*vm_asset_reader)(const char *name, uint8_t **data, size_t *size); /* assets/<name> of the running APK */
-void vm_register_android_natives(VM *vm);
+/* ---- JNI ---- */
 
-const uint8_t *vm_android_dex(size_t *size); /* henge-android.dex, embedded */
-/* Frees pure-Java VMs. A VM that has loaded native libraries is retained until process exit:
- * native code can keep JavaVM pointers. Its caller-owned DEX buffers must remain alive too. */
-void vm_destroy(VM *vm);
+int vm_jni_init(VM *vm);
+void vm_jni_destroy(VM *vm);
+int vm_jni_load(Thread *t, const char *name);
+int vm_jni_has_libraries(VM *vm);
+uint64_t vm_jni_invoke(Thread *t, Method *method, uint32_t *args);
+void vm_jni_sweep_weak(VM *vm);
+void vm_jni_thread_exit(Thread *t); /* drops its local references */
+void *vm_jni_env(Thread *t);
+void *vm_java_vm(VM *vm);
 
-#include "henge/vm_host.h"
+/* ---- built-in native methods ---- */
 
-/* natives */
 void vm_register_native(VM *vm, const char *cls, const char *name, const char *proto, NativeFn fn);
 void vm_register_core_natives(VM *vm);
-const uint8_t *vm_core_dex(size_t *size); /* henge-core.dex, embedded */
+void vm_register_android_natives(VM *vm);
 
 #define VM_ARG_I(args, i) ((int32_t)(args)[i])
 static inline uint64_t vm_wide(const uint32_t *a) { return (uint64_t)a[0] | ((uint64_t)a[1] << 32); }
+
+/* Provided by the host. */
+enum { VM_LOG_WARN = 5, VM_LOG_ERROR = 6 }; /* android.util.Log priorities */
+extern void (*vm_android_log)(int prio, const char *tag, const char *msg);
+extern void (*vm_asset_reader)(const char *name, uint8_t **data, size_t *size); /* assets/<name> of the running APK */
 
 /* ---- hot-path helpers (inline: called on nearly every opcode) ---- */
 

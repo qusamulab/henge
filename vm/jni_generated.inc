@@ -3,360 +3,360 @@ static double j_double(uint64_t bits) { double d; memcpy(&d, &bits, 8); return d
 extern jobject j_CallObjectMethod(JNIEnv * env, jobject receiver, jmethodID id, ...);
 jobject j_CallObjectMethodA(JNIEnv * env, jobject receiver, jmethodID id, const jvalue * args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 0);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_VIRTUAL);
     return jni_local(t, (Ref)bits);
 }
 jobject j_CallObjectMethodV(JNIEnv * env, jobject receiver, jmethodID id, va_list args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 0);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_VIRTUAL);
     return jni_local(t, (Ref)bits);
 }
 extern jboolean j_CallBooleanMethod(JNIEnv * env, jobject receiver, jmethodID id, ...);
 jboolean j_CallBooleanMethodA(JNIEnv * env, jobject receiver, jmethodID id, const jvalue * args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 0);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_VIRTUAL);
     return (jboolean)bits;
 }
 jboolean j_CallBooleanMethodV(JNIEnv * env, jobject receiver, jmethodID id, va_list args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 0);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_VIRTUAL);
     return (jboolean)bits;
 }
 extern jbyte j_CallByteMethod(JNIEnv * env, jobject receiver, jmethodID id, ...);
 jbyte j_CallByteMethodA(JNIEnv * env, jobject receiver, jmethodID id, const jvalue * args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 0);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_VIRTUAL);
     return (jbyte)bits;
 }
 jbyte j_CallByteMethodV(JNIEnv * env, jobject receiver, jmethodID id, va_list args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 0);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_VIRTUAL);
     return (jbyte)bits;
 }
 extern jchar j_CallCharMethod(JNIEnv * env, jobject receiver, jmethodID id, ...);
 jchar j_CallCharMethodA(JNIEnv * env, jobject receiver, jmethodID id, const jvalue * args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 0);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_VIRTUAL);
     return (jchar)bits;
 }
 jchar j_CallCharMethodV(JNIEnv * env, jobject receiver, jmethodID id, va_list args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 0);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_VIRTUAL);
     return (jchar)bits;
 }
 extern jshort j_CallShortMethod(JNIEnv * env, jobject receiver, jmethodID id, ...);
 jshort j_CallShortMethodA(JNIEnv * env, jobject receiver, jmethodID id, const jvalue * args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 0);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_VIRTUAL);
     return (jshort)bits;
 }
 jshort j_CallShortMethodV(JNIEnv * env, jobject receiver, jmethodID id, va_list args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 0);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_VIRTUAL);
     return (jshort)bits;
 }
 extern jint j_CallIntMethod(JNIEnv * env, jobject receiver, jmethodID id, ...);
 jint j_CallIntMethodA(JNIEnv * env, jobject receiver, jmethodID id, const jvalue * args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 0);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_VIRTUAL);
     return (jint)bits;
 }
 jint j_CallIntMethodV(JNIEnv * env, jobject receiver, jmethodID id, va_list args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 0);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_VIRTUAL);
     return (jint)bits;
 }
 extern jlong j_CallLongMethod(JNIEnv * env, jobject receiver, jmethodID id, ...);
 jlong j_CallLongMethodA(JNIEnv * env, jobject receiver, jmethodID id, const jvalue * args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 0);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_VIRTUAL);
     return (jlong)bits;
 }
 jlong j_CallLongMethodV(JNIEnv * env, jobject receiver, jmethodID id, va_list args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 0);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_VIRTUAL);
     return (jlong)bits;
 }
 extern jfloat j_CallFloatMethod(JNIEnv * env, jobject receiver, jmethodID id, ...);
 jfloat j_CallFloatMethodA(JNIEnv * env, jobject receiver, jmethodID id, const jvalue * args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 0);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_VIRTUAL);
     return u2f((uint32_t)bits);
 }
 jfloat j_CallFloatMethodV(JNIEnv * env, jobject receiver, jmethodID id, va_list args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 0);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_VIRTUAL);
     return u2f((uint32_t)bits);
 }
 extern jdouble j_CallDoubleMethod(JNIEnv * env, jobject receiver, jmethodID id, ...);
 jdouble j_CallDoubleMethodA(JNIEnv * env, jobject receiver, jmethodID id, const jvalue * args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 0);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_VIRTUAL);
     return j_double(bits);
 }
 jdouble j_CallDoubleMethodV(JNIEnv * env, jobject receiver, jmethodID id, va_list args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 0);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_VIRTUAL);
     return j_double(bits);
 }
 extern void j_CallVoidMethod(JNIEnv * env, jobject receiver, jmethodID id, ...);
 void j_CallVoidMethodA(JNIEnv * env, jobject receiver, jmethodID id, const jvalue * args) {
     ENTER;
-    call_method(t, receiver, id, args, NULL, 0);
+    call_method(t, receiver, id, args, NULL, CALL_VIRTUAL);
 }
 void j_CallVoidMethodV(JNIEnv * env, jobject receiver, jmethodID id, va_list args) {
     ENTER;
-    call_method(t, receiver, id, NULL, (struct android_va *)args, 0);
+    call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_VIRTUAL);
 }
 extern jobject j_CallNonvirtualObjectMethod(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, ...);
 jobject j_CallNonvirtualObjectMethodA(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, const jvalue * args) {
     ENTER;
     (void)clazz;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 1);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_NONVIRTUAL);
     return jni_local(t, (Ref)bits);
 }
 jobject j_CallNonvirtualObjectMethodV(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, va_list args) {
     ENTER;
     (void)clazz;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 1);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_NONVIRTUAL);
     return jni_local(t, (Ref)bits);
 }
 extern jboolean j_CallNonvirtualBooleanMethod(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, ...);
 jboolean j_CallNonvirtualBooleanMethodA(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, const jvalue * args) {
     ENTER;
     (void)clazz;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 1);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_NONVIRTUAL);
     return (jboolean)bits;
 }
 jboolean j_CallNonvirtualBooleanMethodV(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, va_list args) {
     ENTER;
     (void)clazz;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 1);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_NONVIRTUAL);
     return (jboolean)bits;
 }
 extern jbyte j_CallNonvirtualByteMethod(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, ...);
 jbyte j_CallNonvirtualByteMethodA(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, const jvalue * args) {
     ENTER;
     (void)clazz;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 1);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_NONVIRTUAL);
     return (jbyte)bits;
 }
 jbyte j_CallNonvirtualByteMethodV(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, va_list args) {
     ENTER;
     (void)clazz;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 1);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_NONVIRTUAL);
     return (jbyte)bits;
 }
 extern jchar j_CallNonvirtualCharMethod(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, ...);
 jchar j_CallNonvirtualCharMethodA(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, const jvalue * args) {
     ENTER;
     (void)clazz;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 1);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_NONVIRTUAL);
     return (jchar)bits;
 }
 jchar j_CallNonvirtualCharMethodV(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, va_list args) {
     ENTER;
     (void)clazz;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 1);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_NONVIRTUAL);
     return (jchar)bits;
 }
 extern jshort j_CallNonvirtualShortMethod(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, ...);
 jshort j_CallNonvirtualShortMethodA(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, const jvalue * args) {
     ENTER;
     (void)clazz;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 1);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_NONVIRTUAL);
     return (jshort)bits;
 }
 jshort j_CallNonvirtualShortMethodV(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, va_list args) {
     ENTER;
     (void)clazz;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 1);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_NONVIRTUAL);
     return (jshort)bits;
 }
 extern jint j_CallNonvirtualIntMethod(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, ...);
 jint j_CallNonvirtualIntMethodA(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, const jvalue * args) {
     ENTER;
     (void)clazz;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 1);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_NONVIRTUAL);
     return (jint)bits;
 }
 jint j_CallNonvirtualIntMethodV(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, va_list args) {
     ENTER;
     (void)clazz;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 1);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_NONVIRTUAL);
     return (jint)bits;
 }
 extern jlong j_CallNonvirtualLongMethod(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, ...);
 jlong j_CallNonvirtualLongMethodA(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, const jvalue * args) {
     ENTER;
     (void)clazz;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 1);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_NONVIRTUAL);
     return (jlong)bits;
 }
 jlong j_CallNonvirtualLongMethodV(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, va_list args) {
     ENTER;
     (void)clazz;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 1);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_NONVIRTUAL);
     return (jlong)bits;
 }
 extern jfloat j_CallNonvirtualFloatMethod(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, ...);
 jfloat j_CallNonvirtualFloatMethodA(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, const jvalue * args) {
     ENTER;
     (void)clazz;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 1);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_NONVIRTUAL);
     return u2f((uint32_t)bits);
 }
 jfloat j_CallNonvirtualFloatMethodV(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, va_list args) {
     ENTER;
     (void)clazz;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 1);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_NONVIRTUAL);
     return u2f((uint32_t)bits);
 }
 extern jdouble j_CallNonvirtualDoubleMethod(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, ...);
 jdouble j_CallNonvirtualDoubleMethodA(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, const jvalue * args) {
     ENTER;
     (void)clazz;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 1);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_NONVIRTUAL);
     return j_double(bits);
 }
 jdouble j_CallNonvirtualDoubleMethodV(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, va_list args) {
     ENTER;
     (void)clazz;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 1);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_NONVIRTUAL);
     return j_double(bits);
 }
 extern void j_CallNonvirtualVoidMethod(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, ...);
 void j_CallNonvirtualVoidMethodA(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, const jvalue * args) {
     ENTER;
     (void)clazz;
-    call_method(t, receiver, id, args, NULL, 1);
+    call_method(t, receiver, id, args, NULL, CALL_NONVIRTUAL);
 }
 void j_CallNonvirtualVoidMethodV(JNIEnv * env, jobject receiver, jclass clazz, jmethodID id, va_list args) {
     ENTER;
     (void)clazz;
-    call_method(t, receiver, id, NULL, (struct android_va *)args, 1);
+    call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_NONVIRTUAL);
 }
 extern jobject j_CallStaticObjectMethod(JNIEnv * env, jclass receiver, jmethodID id, ...);
 jobject j_CallStaticObjectMethodA(JNIEnv * env, jclass receiver, jmethodID id, const jvalue * args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 2);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_STATIC);
     return jni_local(t, (Ref)bits);
 }
 jobject j_CallStaticObjectMethodV(JNIEnv * env, jclass receiver, jmethodID id, va_list args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 2);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_STATIC);
     return jni_local(t, (Ref)bits);
 }
 extern jboolean j_CallStaticBooleanMethod(JNIEnv * env, jclass receiver, jmethodID id, ...);
 jboolean j_CallStaticBooleanMethodA(JNIEnv * env, jclass receiver, jmethodID id, const jvalue * args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 2);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_STATIC);
     return (jboolean)bits;
 }
 jboolean j_CallStaticBooleanMethodV(JNIEnv * env, jclass receiver, jmethodID id, va_list args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 2);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_STATIC);
     return (jboolean)bits;
 }
 extern jbyte j_CallStaticByteMethod(JNIEnv * env, jclass receiver, jmethodID id, ...);
 jbyte j_CallStaticByteMethodA(JNIEnv * env, jclass receiver, jmethodID id, const jvalue * args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 2);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_STATIC);
     return (jbyte)bits;
 }
 jbyte j_CallStaticByteMethodV(JNIEnv * env, jclass receiver, jmethodID id, va_list args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 2);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_STATIC);
     return (jbyte)bits;
 }
 extern jchar j_CallStaticCharMethod(JNIEnv * env, jclass receiver, jmethodID id, ...);
 jchar j_CallStaticCharMethodA(JNIEnv * env, jclass receiver, jmethodID id, const jvalue * args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 2);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_STATIC);
     return (jchar)bits;
 }
 jchar j_CallStaticCharMethodV(JNIEnv * env, jclass receiver, jmethodID id, va_list args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 2);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_STATIC);
     return (jchar)bits;
 }
 extern jshort j_CallStaticShortMethod(JNIEnv * env, jclass receiver, jmethodID id, ...);
 jshort j_CallStaticShortMethodA(JNIEnv * env, jclass receiver, jmethodID id, const jvalue * args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 2);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_STATIC);
     return (jshort)bits;
 }
 jshort j_CallStaticShortMethodV(JNIEnv * env, jclass receiver, jmethodID id, va_list args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 2);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_STATIC);
     return (jshort)bits;
 }
 extern jint j_CallStaticIntMethod(JNIEnv * env, jclass receiver, jmethodID id, ...);
 jint j_CallStaticIntMethodA(JNIEnv * env, jclass receiver, jmethodID id, const jvalue * args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 2);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_STATIC);
     return (jint)bits;
 }
 jint j_CallStaticIntMethodV(JNIEnv * env, jclass receiver, jmethodID id, va_list args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 2);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_STATIC);
     return (jint)bits;
 }
 extern jlong j_CallStaticLongMethod(JNIEnv * env, jclass receiver, jmethodID id, ...);
 jlong j_CallStaticLongMethodA(JNIEnv * env, jclass receiver, jmethodID id, const jvalue * args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 2);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_STATIC);
     return (jlong)bits;
 }
 jlong j_CallStaticLongMethodV(JNIEnv * env, jclass receiver, jmethodID id, va_list args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 2);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_STATIC);
     return (jlong)bits;
 }
 extern jfloat j_CallStaticFloatMethod(JNIEnv * env, jclass receiver, jmethodID id, ...);
 jfloat j_CallStaticFloatMethodA(JNIEnv * env, jclass receiver, jmethodID id, const jvalue * args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 2);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_STATIC);
     return u2f((uint32_t)bits);
 }
 jfloat j_CallStaticFloatMethodV(JNIEnv * env, jclass receiver, jmethodID id, va_list args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 2);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_STATIC);
     return u2f((uint32_t)bits);
 }
 extern jdouble j_CallStaticDoubleMethod(JNIEnv * env, jclass receiver, jmethodID id, ...);
 jdouble j_CallStaticDoubleMethodA(JNIEnv * env, jclass receiver, jmethodID id, const jvalue * args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, args, NULL, 2);
+    uint64_t bits = call_method(t, receiver, id, args, NULL, CALL_STATIC);
     return j_double(bits);
 }
 jdouble j_CallStaticDoubleMethodV(JNIEnv * env, jclass receiver, jmethodID id, va_list args) {
     ENTER;
-    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, 2);
+    uint64_t bits = call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_STATIC);
     return j_double(bits);
 }
 extern void j_CallStaticVoidMethod(JNIEnv * env, jclass receiver, jmethodID id, ...);
 void j_CallStaticVoidMethodA(JNIEnv * env, jclass receiver, jmethodID id, const jvalue * args) {
     ENTER;
-    call_method(t, receiver, id, args, NULL, 2);
+    call_method(t, receiver, id, args, NULL, CALL_STATIC);
 }
 void j_CallStaticVoidMethodV(JNIEnv * env, jclass receiver, jmethodID id, va_list args) {
     ENTER;
-    call_method(t, receiver, id, NULL, (struct android_va *)args, 2);
+    call_method(t, receiver, id, NULL, (struct android_va *)args, CALL_STATIC);
 }
 extern jobject j_NewObject(JNIEnv * env, jclass clazz, jmethodID id, ...);
 jobject j_NewObjectA(JNIEnv *env, jclass clazz, jmethodID id, const jvalue * args) {
     ENTER;
     jobject result = j_AllocObject(env, clazz);
     if (!result) return NULL;
-    call_method(t, result, id, args, NULL, 1);
+    call_method(t, result, id, args, NULL, CALL_NONVIRTUAL);
     return t->exception ? NULL : result;
 }
 jobject j_NewObjectV(JNIEnv *env, jclass clazz, jmethodID id, va_list args) {
     ENTER;
     jobject result = j_AllocObject(env, clazz);
     if (!result) return NULL;
-    call_method(t, result, id, NULL, (struct android_va *)args, 1);
+    call_method(t, result, id, NULL, (struct android_va *)args, CALL_NONVIRTUAL);
     return t->exception ? NULL : result;
 }
 static jobject j_GetObjectField(JNIEnv *env, jobject value, jfieldID id) {

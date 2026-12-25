@@ -40,40 +40,69 @@ int32_t dex_sleb(const uint8_t **pp)
     return r;
 }
 
+/* header_item */
+#define HEADER_SIZE 0x70
+#define HEADER_STRING_IDS 0x38
+#define HEADER_TYPE_IDS 0x40
+#define HEADER_PROTO_IDS 0x48
+#define HEADER_FIELD_IDS 0x50
+#define HEADER_METHOD_IDS 0x58
+#define HEADER_CLASS_DEFS 0x60
+
+struct table { const uint8_t *entries; uint32_t count; };
+
+/* Reads the {count, offset} pair at `field` of the header; returns 0 if the table is within the file. */
+static int read_table(const Dex *dex, uint32_t field, uint32_t entry_size, struct table *out)
+{
+    uint32_t offset = rd32(dex->data + field + 4);
+    out->count = rd32(dex->data + field);
+    out->entries = dex->data + offset;
+    return (uint64_t)offset + (uint64_t)out->count * entry_size > dex->size ? -1 : 0;
+}
+
+static void *new_cache(uint32_t count, size_t size) { return calloc(count ? count : 1, size); }
+
 int dex_open(Dex *dex, const uint8_t *data, size_t size, char *err, size_t errlen)
 {
     memset(dex, 0, sizeof *dex);
-    if (size < 0x70 || memcmp(data, "dex\n", 4) != 0) {
+    if (size < HEADER_SIZE || memcmp(data, "dex\n", 4) != 0) {
         snprintf(err, errlen, "not a dex file");
         return -1;
     }
     dex->data = data;
     dex->size = size;
-    uint32_t off;
-    dex->nstrings = rd32(data + 0x38); off = rd32(data + 0x3c);
-    if ((uint64_t)off + (uint64_t)dex->nstrings * 4 > size) { snprintf(err, errlen, "bad string table"); return -1; }
-    dex->string_ids = data + off;
-    dex->ntypes = rd32(data + 0x40); off = rd32(data + 0x44);
-    if ((uint64_t)off + (uint64_t)dex->ntypes * 4 > size) { snprintf(err, errlen, "bad type table"); return -1; }
-    dex->type_ids = data + off;
-    dex->nprotos = rd32(data + 0x48); off = rd32(data + 0x4c);
-    if ((uint64_t)off + (uint64_t)dex->nprotos * 12 > size) { snprintf(err, errlen, "bad proto table"); return -1; }
-    dex->proto_ids = data + off;
-    dex->nfields = rd32(data + 0x50); off = rd32(data + 0x54);
-    if ((uint64_t)off + (uint64_t)dex->nfields * 8 > size) { snprintf(err, errlen, "bad field table"); return -1; }
-    dex->field_ids = data + off;
-    dex->nmethods = rd32(data + 0x58); off = rd32(data + 0x5c);
-    if ((uint64_t)off + (uint64_t)dex->nmethods * 8 > size) { snprintf(err, errlen, "bad method table"); return -1; }
-    dex->method_ids = data + off;
-    dex->nclasses = rd32(data + 0x60); off = rd32(data + 0x64);
-    if ((uint64_t)off + (uint64_t)dex->nclasses * 32 > size) { snprintf(err, errlen, "bad class table"); return -1; }
-    dex->class_defs = data + off;
-    dex->strings = calloc(dex->nstrings ? dex->nstrings : 1, sizeof *dex->strings);
-    dex->classes_by_type = calloc(dex->ntypes ? dex->ntypes : 1, sizeof *dex->classes_by_type);
-    dex->res_methods = calloc(dex->nmethods ? dex->nmethods : 1, sizeof *dex->res_methods);
-    dex->msigs = calloc(dex->nmethods ? dex->nmethods : 1, sizeof *dex->msigs);
-    dex->res_fields = calloc(dex->nfields ? dex->nfields : 1, sizeof *dex->res_fields);
-    dex->res_strings = calloc(dex->nstrings ? dex->nstrings : 1, sizeof *dex->res_strings);
+
+    struct table strings, types, protos, fields, methods, classes;
+    const char *bad = read_table(dex, HEADER_STRING_IDS, 4, &strings)    ? "string"
+                      : read_table(dex, HEADER_TYPE_IDS, 4, &types)      ? "type"
+                      : read_table(dex, HEADER_PROTO_IDS, 12, &protos)   ? "proto"
+                      : read_table(dex, HEADER_FIELD_IDS, 8, &fields)    ? "field"
+                      : read_table(dex, HEADER_METHOD_IDS, 8, &methods)  ? "method"
+                      : read_table(dex, HEADER_CLASS_DEFS, 32, &classes) ? "class"
+                                                                         : NULL;
+    if (bad) {
+        snprintf(err, errlen, "bad %s table", bad);
+        return -1;
+    }
+    dex->string_ids = strings.entries;
+    dex->nstrings = strings.count;
+    dex->type_ids = types.entries;
+    dex->ntypes = types.count;
+    dex->proto_ids = protos.entries;
+    dex->nprotos = protos.count;
+    dex->field_ids = fields.entries;
+    dex->nfields = fields.count;
+    dex->method_ids = methods.entries;
+    dex->nmethods = methods.count;
+    dex->class_defs = classes.entries;
+    dex->nclasses = classes.count;
+
+    dex->strings = new_cache(dex->nstrings, sizeof *dex->strings);
+    dex->classes_by_type = new_cache(dex->ntypes, sizeof *dex->classes_by_type);
+    dex->res_methods = new_cache(dex->nmethods, sizeof *dex->res_methods);
+    dex->msigs = new_cache(dex->nmethods, sizeof *dex->msigs);
+    dex->res_fields = new_cache(dex->nfields, sizeof *dex->res_fields);
+    dex->res_strings = new_cache(dex->nstrings, sizeof *dex->res_strings);
     if (!dex->strings || !dex->classes_by_type || !dex->res_methods || !dex->msigs || !dex->res_fields || !dex->res_strings) {
         snprintf(err, errlen, "out of memory");
         dex_close(dex);
