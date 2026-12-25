@@ -85,7 +85,6 @@ int henge_sign_file(const char *input, const char *output, const char *identifie
          * mapping as code-signing tainted even when its on-disk hashes are correct. */
         if (msync(signed_data, signed_size, MS_SYNC | MS_INVALIDATE)) rc = hc_fail(err, errlen, "flush signed image failed");
         munmap(signed_data, signed_size);
-
     }
     munmap((void *)data, size);
     rc = hc_output_finish(fd, temporary, output, rc == 0, err, errlen);

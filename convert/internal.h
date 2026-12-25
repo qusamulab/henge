@@ -82,22 +82,45 @@ int hc_elf_symbols(const struct elf_info *e, int defined, struct henge_symbol **
                    size_t errlen);
 void hc_symbols_free(struct henge_symbol *imports, size_t n);
 
+/* ---- island.c: thunks for the patched instructions, and stubs for missing functions ---- */
+
+#define HC_TP_REGS 31 /* x0-x30 */
+
+struct hc_island {
+    uint64_t addr, size; /* Mach-O vmaddr (== file offset) and size */
+    uint64_t svc_thunk;  /* these are vmaddrs too; 0 = not needed */
+    uint64_t tp_thunk[HC_TP_REGS];
+    uint64_t tramps;
+    uint64_t stub_table, stub_code, stub_names;
+    uint32_t nstubs;
+    uint64_t slots; /* the slot words, in __DATA; set by the caller */
+};
+
+int hc_island_needed(const struct scan_result *scan, const struct henge_symbol *imports, size_t nimports);
+/* Lays the island out from vmaddr `start` and returns its end. */
+uint64_t hc_island_plan(const struct scan_result *scan, const struct henge_symbol *imports, size_t nimports,
+                        uint64_t start, struct hc_island *is);
+/* Writes the island into the Mach-O and patches the code of the ELF image at vmaddr `shift`. */
+int hc_island_emit(uint8_t *mo, uint64_t shift, const struct scan_result *scan, const struct hc_island *is,
+                   const struct henge_symbol *imports, size_t nimports, char *err, size_t errlen);
+
 /* ---- macho_writer.c ---- */
 
 /* Builds the Mach-O dylib (docs/m1-elf-to-macho.md §4), applying the scan's patches
- * (docs/m2-patching.md). *out is malloc'd on success. */
+ * (docs/m2-patching.md). *out comes from hc_buffer_alloc; *shift is where the ELF image starts. */
 int hc_macho_write(const struct elf_info *e, const struct henge_convert_opts *opts,
                    const struct scan_result *scan, const struct henge_symbol *imports, size_t nimports,
-                   int fd, uint8_t **out, size_t *out_size, char *err,
-                   size_t errlen);
+                   int fd, uint8_t **out, size_t *out_size, uint64_t *shift, char *err, size_t errlen);
+
+/* ---- file.c ---- */
+
+/* An output buffer: zeroed memory, or with fd >= 0 a shared mapping of that file, resized. */
 void *hc_buffer_alloc(size_t size, int fd);
 void hc_buffer_free(void *buffer, size_t size, int fd);
 int hc_map_input(const char *path, const uint8_t **data, size_t *size, char *err, size_t errlen);
+/* The output is a temporary file, renamed to path or removed by finish. */
 int hc_output_open(const char *path, char **temporary, char *err, size_t errlen);
 int hc_output_finish(int fd, const char *temporary, const char *path, int success, char *err, size_t errlen);
-int hc_sign_to_fd(const uint8_t *macho, size_t size, const char *identifier,
-                   const struct henge_signer *signer, int fd, uint8_t **out, size_t *out_size,
-                   char *err, size_t errlen);
 
 /* ---- manifest.c ---- */
 
@@ -106,12 +129,17 @@ char *hc_manifest_build(const struct elf_info *e, const struct henge_convert_opt
                         const struct scan_result *scan, const struct henge_symbol *imports,
                         size_t nimports, uint64_t shift);
 
-/* ---- sign.c / cms.c / apple_certs.c: signing with an identity ---- */
+/* ---- sign.c, and cms.c / apple_certs.c for signing with an identity ---- */
 
 extern const uint8_t hc_apple_wwdr_g3[];
 extern const size_t hc_apple_wwdr_g3_len;
 extern const uint8_t hc_apple_root[];
 extern const size_t hc_apple_root_len;
+
+/* Ad hoc when signer is NULL. *out comes from hc_buffer_alloc. */
+int hc_sign_to_fd(const uint8_t *macho, size_t size, const char *identifier,
+                  const struct henge_signer *signer, int fd, uint8_t **out, size_t *out_size,
+                  char *err, size_t errlen);
 
 /* What henge needs from the signer's certificate. */
 struct hc_cert_info {

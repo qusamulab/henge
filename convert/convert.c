@@ -3,16 +3,18 @@
  *
  *   elf_input.c     parse + validate the ELF (§3)
  *   scan.c          instruction scan (svc / tpidr_el0 / x18), docs/m2-patching.md
- *   dynsym.c        imports from the dynamic symbol table
- *   macho_writer.c  emit the Mach-O (§4) and the patch island
+ *   dynsym.c        imports and exports from the dynamic symbol table
+ *   macho_writer.c  emit the Mach-O (§4)
+ *   island.c, a64.h the patch island inside it
  *   manifest.c      emit the manifest JSON
+ *   file.c          file-backed input and output
+ *   sign.c          code signature, with cms.c, apple_certs.c and signer_sec.c for an identity
  */
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
-#include <mach-o/loader.h>
 
 #include "internal.h"
 
@@ -54,21 +56,10 @@ static int convert_impl(const uint8_t *elf, size_t elf_size, const struct henge_
     out->has_tls = e.tls_ph != NULL;
 
     out->macho_mapped = fd >= 0;
-    int rc = hc_macho_write(&e, opts, &scan, out->imports, out->nimports, fd, &out->macho, &out->macho_size, err, errlen);
+    uint64_t shift;
+    int rc = hc_macho_write(&e, opts, &scan, out->imports, out->nimports, fd, &out->macho, &out->macho_size, &shift,
+                            err, errlen);
     if (rc == 0) {
-        const struct mach_header_64 *mh = (const void *)out->macho;
-        uint64_t shift = 0;
-        const uint8_t *p = (const void *)(mh + 1);
-        for (unsigned i = 0; i < mh->ncmds; i++) {
-            const struct load_command *lc = (const void *)p;
-            if (lc->cmd == LC_SEGMENT_64) {
-                const struct segment_command_64 *seg = (const void *)p;
-                const struct section_64 *sections = (const void *)(seg + 1);
-                for (unsigned k = 0; k < seg->nsects; k++)
-                    if (!strncmp(sections[k].sectname, "__elf", 16)) shift = sections[k].addr;
-            }
-            p += lc->cmdsize;
-        }
         out->manifest_json = hc_manifest_build(&e, opts, &scan, out->imports, out->nimports, shift);
         if (!out->manifest_json) rc = hc_fail(err, errlen, "out of memory");
     }

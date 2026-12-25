@@ -15,14 +15,10 @@ int hc_vaddr_to_off(const struct elf_info *e, uint64_t v, uint64_t len, uint64_t
     return -1;
 }
 
-int hc_elf_parse(struct elf_info *e, const uint8_t *elf, size_t elf_size, char *err, size_t errlen) {
-    memset(e, 0, sizeof *e);
-    e->data = elf;
-    e->size = elf_size;
-
-    /* ---- ELF header ---- */
-    if (elf_size < sizeof(Elf64_Ehdr)) return hc_fail(err, errlen, "file too small for an ELF header");
-    e->eh = (const Elf64_Ehdr *)elf;
+/* An arm64 little-endian shared object, with its program headers inside the file. */
+static int read_header(struct elf_info *e, char *err, size_t errlen) {
+    if (e->size < sizeof(Elf64_Ehdr)) return hc_fail(err, errlen, "file too small for an ELF header");
+    e->eh = (const Elf64_Ehdr *)e->data;
     if (memcmp(e->eh->e_ident, "\x7f" "ELF", 4) != 0) return hc_fail(err, errlen, "not an ELF file (bad magic)");
     if (e->eh->e_ident[4] != ELFCLASS64) return hc_fail(err, errlen, "not ELFCLASS64 (32-bit ELF is not supported)");
     if (e->eh->e_ident[5] != ELFDATA2LSB) return hc_fail(err, errlen, "not little-endian");
@@ -30,19 +26,22 @@ int hc_elf_parse(struct elf_info *e, const uint8_t *elf, size_t elf_size, char *
         return hc_fail(err, errlen, "e_machine is %u, expected EM_AARCH64 (183)", e->eh->e_machine);
     if (e->eh->e_type != ET_DYN) return hc_fail(err, errlen, "e_type is %u, expected ET_DYN (shared object)", e->eh->e_type);
     if (e->eh->e_phentsize != sizeof(Elf64_Phdr)) return hc_fail(err, errlen, "unexpected e_phentsize %u", e->eh->e_phentsize);
-    if (e->eh->e_phoff > elf_size || (uint64_t)e->eh->e_phnum * sizeof(Elf64_Phdr) > elf_size - e->eh->e_phoff)
+    if (e->eh->e_phoff > e->size || (uint64_t)e->eh->e_phnum * sizeof(Elf64_Phdr) > e->size - e->eh->e_phoff)
         return hc_fail(err, errlen, "program headers extend past end of file");
     if (e->eh->e_phoff % 8) return hc_fail(err, errlen, "misaligned program headers");
-    e->ph = (const Elf64_Phdr *)(elf + e->eh->e_phoff);
+    e->ph = (const Elf64_Phdr *)(e->data + e->eh->e_phoff);
+    return 0;
+}
 
-    /* ---- PT_LOADs and validation ---- */
+/* Collects the PT_LOADs (sorted, disjoint, starting with the ELF header), PT_DYNAMIC and PT_TLS. */
+static int read_segments(struct elf_info *e, char *err, size_t errlen) {
     for (unsigned i = 0; i < e->eh->e_phnum; i++) {
         const Elf64_Phdr *p = &e->ph[i];
         if (p->p_type == PT_DYNAMIC) e->dyn_ph = p;
         if (p->p_type == PT_TLS) e->tls_ph = p;
         if (p->p_type != PT_LOAD) continue;
         if (e->nloads == HC_MAX_LOADS) return hc_fail(err, errlen, "too many PT_LOAD segments (max %d)", HC_MAX_LOADS);
-        if (p->p_offset > elf_size || p->p_filesz > elf_size - p->p_offset)
+        if (p->p_offset > e->size || p->p_filesz > e->size - p->p_offset)
             return hc_fail(err, errlen, "PT_LOAD #%u file range extends past end of file", e->nloads);
         if (p->p_filesz > p->p_memsz) return hc_fail(err, errlen, "PT_LOAD #%u has p_filesz > p_memsz", e->nloads);
         if (p->p_vaddr > (1ull << 32) || p->p_memsz > (1ull << 32))
@@ -60,7 +59,11 @@ int hc_elf_parse(struct elf_info *e, const uint8_t *elf, size_t elf_size, char *
                        "first PT_LOAD must have p_vaddr 0 and p_offset 0 (got vaddr 0x%llx offset 0x%llx); "
                        "the ELF header must be mapped at the image base",
                        (unsigned long long)e->loads[0].p_vaddr, (unsigned long long)e->loads[0].p_offset);
+    return 0;
+}
 
+/* Read-only segments must come before writable ones, without sharing a 16 KiB page. */
+static int split_text_and_data(struct elf_info *e, char *err, size_t errlen) {
     unsigned first_w = e->nloads;
     for (unsigned i = 0; i < e->nloads; i++) {
         int w = (e->loads[i].p_flags & PF_W) != 0;
@@ -88,15 +91,18 @@ int hc_elf_parse(struct elf_info *e, const uint8_t *elf, size_t elf_size, char *
                        "code/read-only data (ends at 0x%llx) and writable data (starts at 0x%llx) share a 16 KiB page; "
                        "relink with -Wl,-z,max-page-size=16384",
                        (unsigned long long)e->text_end, (unsigned long long)w_min);
+    return 0;
+}
 
-    /* ---- dynamic section: TEXTREL, STRTAB ---- */
+/* Rejects text relocations and finds the string table. */
+static int read_dynamic(struct elf_info *e, char *err, size_t errlen) {
     uint64_t strtab = 0;
     int have_strtab = 0;
     const Elf64_Phdr *dyn_ph = e->dyn_ph;
     if (!dyn_ph) return hc_fail(err, errlen, "no PT_DYNAMIC (not a dynamically linked shared object)");
-    if (dyn_ph->p_offset > elf_size || dyn_ph->p_filesz > elf_size - dyn_ph->p_offset || dyn_ph->p_offset % 8)
+    if (dyn_ph->p_offset > e->size || dyn_ph->p_filesz > e->size - dyn_ph->p_offset || dyn_ph->p_offset % 8)
         return hc_fail(err, errlen, "PT_DYNAMIC file range is invalid");
-    e->dyn = (const Elf64_Dyn *)(elf + dyn_ph->p_offset);
+    e->dyn = (const Elf64_Dyn *)(e->data + dyn_ph->p_offset);
     e->ndyn = dyn_ph->p_filesz / sizeof(Elf64_Dyn);
     for (size_t i = 0; i < e->ndyn && e->dyn[i].d_tag != DT_NULL; i++) {
         switch (e->dyn[i].d_tag) {
@@ -114,8 +120,18 @@ int hc_elf_parse(struct elf_info *e, const uint8_t *elf, size_t elf_size, char *
         uint64_t off;
         if (e->strsz == 0 || hc_vaddr_to_off(e, strtab, e->strsz, &off) != 0)
             return hc_fail(err, errlen, "DT_STRTAB/DT_STRSZ does not map to file data");
-        e->dynstr = (const char *)elf + off;
+        e->dynstr = (const char *)e->data + off;
     }
+    return 0;
+}
+
+int hc_elf_parse(struct elf_info *e, const uint8_t *elf, size_t elf_size, char *err, size_t errlen) {
+    memset(e, 0, sizeof *e);
+    e->data = elf;
+    e->size = elf_size;
+    if (read_header(e, err, errlen) != 0 || read_segments(e, err, errlen) != 0 ||
+        split_text_and_data(e, err, errlen) != 0 || read_dynamic(e, err, errlen) != 0)
+        return -1;
     return 0;
 }
 
