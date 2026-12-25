@@ -6,7 +6,7 @@
 
 #include "henge/henge.h"
 
-static void usage(void) {
+static _Noreturn void usage(void) {
     fprintf(stderr,
             "usage: henge-convert [--platform ios|iossim|macos] [--install-name NAME] [--libsystem]\n"
             "                     [--sign | --sign-identity NAME | --p12 FILE] [-m manifest.json] -o out.dylib in.so\n"
@@ -50,14 +50,17 @@ static int write_file(const char *path, const void *data, size_t size) {
     return rc;
 }
 
+static const char *base_name(const char *path) {
+    const char *slash = strrchr(path, '/');
+    return slash ? slash + 1 : path;
+}
+
 static void print_warnings(const char *path, const struct henge_convert_result *r) {
     if (r->x18_count)
         fprintf(stderr, "henge-convert: %s: warning: %u instruction(s) use x18, which Darwin may clobber%s\n",
                 path, r->x18_count, r->shadow_call_stack ? " (Shadow Call Stack; unsupported)" : "");
 }
 
-/* --check: convert every input in memory and report what blocks or limits running it.
- * Imports count as satisfied if the shim or any other input exports them. */
 static int has_export(const struct henge_convert_result *r, int n, const char *name) {
     for (int i = 0; i < n; i++)
         for (size_t k = 0; k < r[i].nexports; k++)
@@ -65,6 +68,25 @@ static int has_export(const struct henge_convert_result *r, int n, const char *n
     return 0;
 }
 
+/* Whether the shim or one of the n results provides the import. */
+static int is_resolved(const struct henge_convert_result *r, int n, const struct henge_symbol *import) {
+    return henge_shim_provides(import->name) || has_export(r, n, import->name);
+}
+
+static void print_report(const char *path, const struct henge_convert_result *r, const struct henge_convert_result *all, int n) {
+    size_t missing = 0;
+    for (size_t k = 0; k < r->nimports; k++) missing += !is_resolved(all, n, &r->imports[k]);
+    printf("%s: convertible; svc %u, tpidr_el0 %u, x18 %u%s, TLS %s; imports %zu, unresolved %zu\n", path,
+           r->svc_count, r->tpidr_count, r->x18_count, r->shadow_call_stack ? " (SCS)" : "",
+           r->has_tls ? "yes" : "no", r->nimports, missing);
+    for (size_t k = 0; k < r->nimports; k++)
+        if (!is_resolved(all, n, &r->imports[k]))
+            printf("  unresolved %s%s\n", r->imports[k].name, r->imports[k].weak ? " (weak)" : "");
+    print_warnings(path, r);
+}
+
+/* --check: convert every input in memory and report what blocks or limits running it.
+ * Imports count as satisfied if the shim or any other input exports them. */
 static int check(int n, char **paths) {
     struct henge_convert_result *r = calloc((size_t)n, sizeof *r);
     char (*errs)[512] = calloc((size_t)n, sizeof *errs);
@@ -80,8 +102,7 @@ static int check(int n, char **paths) {
         size_t size;
         uint8_t *elf = read_file(paths[i], &size);
         if (!elf) { snprintf(errs[i], sizeof errs[i], "%s", strerror(errno)); continue; }
-        const char *base = strrchr(paths[i], '/');
-        struct henge_convert_opts opts = {.platform = HENGE_PLATFORM_IOS, .install_name = base ? base + 1 : paths[i]};
+        struct henge_convert_opts opts = {.platform = HENGE_PLATFORM_IOS, .install_name = base_name(paths[i])};
         ok[i] = henge_convert(elf, size, &opts, &r[i], errs[i], sizeof errs[i]) == 0;
         free(elf);
     }
@@ -91,16 +112,7 @@ static int check(int n, char **paths) {
             rc = 1;
             continue;
         }
-        size_t missing = 0;
-        for (size_t k = 0; k < r[i].nimports; k++)
-            if (!henge_shim_provides(r[i].imports[k].name) && !has_export(r, n, r[i].imports[k].name)) missing++;
-        printf("%s: convertible; svc %u, tpidr_el0 %u, x18 %u%s, TLS %s; imports %zu, unresolved %zu\n", paths[i],
-               r[i].svc_count, r[i].tpidr_count, r[i].x18_count, r[i].shadow_call_stack ? " (SCS)" : "",
-               r[i].has_tls ? "yes" : "no", r[i].nimports, missing);
-        for (size_t k = 0; k < r[i].nimports; k++)
-            if (!henge_shim_provides(r[i].imports[k].name) && !has_export(r, n, r[i].imports[k].name))
-                printf("  unresolved %s%s\n", r[i].imports[k].name, r[i].imports[k].weak ? " (weak)" : "");
-        print_warnings(paths[i], &r[i]);
+        print_report(paths[i], &r[i], r, n);
     }
     for (int i = 0; i < n; i++) henge_convert_result_free(&r[i]);
     free(r);
@@ -109,135 +121,168 @@ static int check(int n, char **paths) {
     return rc;
 }
 
-int main(int argc, char **argv) {
-    struct henge_convert_opts opts = {.platform = HENGE_PLATFORM_IOS};
-    const char *out_path = NULL, *manifest_path = NULL, *in_path = NULL, *install_name = NULL;
-    int sign = 0;
-    const char *identity_name = NULL, *p12_path = NULL;
+/* ---- converting one library ---- */
 
+struct options {
+    struct henge_convert_opts convert;
+    const char *in_path, *out_path, *manifest_path;
+    int sign;
+    const char *identity_name, *p12_path; /* at most one is used; neither = ad hoc */
+};
+
+static enum henge_platform parse_platform(const char *name) {
+    if (!strcmp(name, "ios")) return HENGE_PLATFORM_IOS;
+    if (!strcmp(name, "macos")) return HENGE_PLATFORM_MACOS;
+    if (!strcmp(name, "iossim")) return HENGE_PLATFORM_IOSSIM;
+    fprintf(stderr, "henge-convert: unknown platform '%s'\n", name);
+    usage();
+}
+
+/* Exits with the usage text if the command line is wrong. */
+static void parse_options(int argc, char **argv, struct options *o) {
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i];
+        int more = i + 1 < argc;
+        if (!strcmp(a, "--platform") && more) {
+            o->convert.platform = parse_platform(argv[++i]);
+        } else if (!strcmp(a, "--install-name") && more) {
+            o->convert.install_name = argv[++i];
+        } else if (!strcmp(a, "--libsystem")) {
+            o->convert.link_libsystem = 1;
+        } else if (!strcmp(a, "--sign")) {
+            o->sign = 1;
+        } else if (!strcmp(a, "--sign-identity") && more) {
+            o->identity_name = argv[++i];
+            o->sign = 1;
+        } else if (!strcmp(a, "--p12") && more) {
+            o->p12_path = argv[++i];
+            o->sign = 1;
+        } else if (!strcmp(a, "-m") && more) {
+            o->manifest_path = argv[++i];
+        } else if (!strcmp(a, "-o") && more) {
+            o->out_path = argv[++i];
+        } else if (a[0] != '-' && !o->in_path) {
+            o->in_path = a;
+        } else {
+            usage();
+        }
+    }
+    if (!o->in_path || !o->out_path) usage();
+}
+
+/* "@rpath/<input without .so>.dylib" */
+static int default_install_name(const char *in_path, char *out, size_t cap) {
+    const char *base = base_name(in_path);
+    size_t n = strlen(base);
+    if (n > 3 && !strcmp(base + n - 3, ".so")) n -= 3;
+    if (n > 900) return -1;
+    snprintf(out, cap, "@rpath/%.*s.dylib", (int)n, base);
+    return 0;
+}
+
+/* The identity the options name, or NULL with the reason printed. */
+static struct henge_signer *open_signer(const struct options *o) {
+    char err[512];
+    struct henge_signer *signer;
+    if (o->identity_name) {
+        signer = henge_signer_from_keychain(o->identity_name, err, sizeof err);
+    } else {
+        size_t size;
+        uint8_t *p12 = read_file(o->p12_path, &size);
+        if (!p12) { perror(o->p12_path); return NULL; }
+        signer = henge_signer_from_pkcs12(p12, size, getenv("HENGE_P12_PASSWORD"), err, sizeof err);
+        free(p12);
+    }
+    if (!signer) fprintf(stderr, "henge-convert: %s\n", err);
+    return signer;
+}
+
+/* Replaces the converted image with a signed one. */
+static int sign_result(const struct options *o, struct henge_convert_result *res) {
+    /* Identifier: install name basename without extension (e.g. "libadd"). */
+    const char *base = base_name(o->convert.install_name);
+    char identifier[256], err[512];
+    snprintf(identifier, sizeof identifier, "%.*s", (int)strcspn(base, "."), base);
+
+    struct henge_signer *signer = NULL;
+    if (o->identity_name || o->p12_path) {
+        signer = open_signer(o);
+        if (!signer) return -1;
+    }
+    uint8_t *image;
+    size_t size;
+    int rc = signer ? henge_sign_identity(res->macho, res->macho_size, identifier, signer, &image, &size, err, sizeof err)
+                    : henge_sign_adhoc(res->macho, res->macho_size, identifier, &image, &size, err, sizeof err);
+    henge_signer_free(signer);
+    if (rc != 0) {
+        fprintf(stderr, "henge-convert: %s: signing failed: %s\n", o->in_path, err);
+        return -1;
+    }
+    free(res->macho);
+    res->macho = image;
+    res->macho_size = size;
+    return 0;
+}
+
+/* henge_convert doesn't know the file name; splice "input" in after the opening brace. */
+static int write_manifest(const char *path, const char *input, const char *json) {
+    FILE *f = fopen(path, "wb");
+    if (!f) return -1;
+    fputs("{\n  \"input\": \"", f);
+    for (const char *p = input; *p; p++) {
+        if (*p == '"' || *p == '\\') fputc('\\', f);
+        if ((unsigned char)*p < 0x20) fprintf(f, "\\u%04x", (unsigned char)*p);
+        else fputc(*p, f);
+    }
+    fputs("\",", f);
+    fputs(json + 1, f); /* skip '{' */
+    return fclose(f);
+}
+
+int main(int argc, char **argv) {
     if (argc > 1 && !strcmp(argv[1], "--check")) {
         if (argc < 3) usage();
         return check(argc - 2, argv + 2);
     }
 
-    for (int i = 1; i < argc; i++) {
-        const char *a = argv[i];
-        if (!strcmp(a, "--platform") && i + 1 < argc) {
-            const char *p = argv[++i];
-            if (!strcmp(p, "ios")) opts.platform = HENGE_PLATFORM_IOS;
-            else if (!strcmp(p, "macos")) opts.platform = HENGE_PLATFORM_MACOS;
-            else if (!strcmp(p, "iossim")) opts.platform = HENGE_PLATFORM_IOSSIM;
-            else { fprintf(stderr, "henge-convert: unknown platform '%s'\n", p); usage(); }
-        } else if (!strcmp(a, "--install-name") && i + 1 < argc) {
-            install_name = argv[++i];
-        } else if (!strcmp(a, "--libsystem")) {
-            opts.link_libsystem = 1;
-        } else if (!strcmp(a, "--sign")) {
-            sign = 1;
-        } else if (!strcmp(a, "--sign-identity") && i + 1 < argc) {
-            identity_name = argv[++i];
-            sign = 1;
-        } else if (!strcmp(a, "--p12") && i + 1 < argc) {
-            p12_path = argv[++i];
-            sign = 1;
-        } else if (!strcmp(a, "-m") && i + 1 < argc) {
-            manifest_path = argv[++i];
-        } else if (!strcmp(a, "-o") && i + 1 < argc) {
-            out_path = argv[++i];
-        } else if (a[0] == '-' ) {
-            usage();
-        } else if (!in_path) {
-            in_path = a;
-        } else {
-            usage();
-        }
-    }
-    if (!in_path || !out_path) usage();
-
+    struct options o = {.convert.platform = HENGE_PLATFORM_IOS};
+    parse_options(argc, argv, &o);
     char default_name[1024];
-    if (!install_name) {
-        const char *base = strrchr(in_path, '/');
-        base = base ? base + 1 : in_path;
-        size_t n = strlen(base);
-        if (n > 3 && !strcmp(base + n - 3, ".so")) n -= 3;
-        if (n > 900) { fprintf(stderr, "henge-convert: input name too long\n"); return 1; }
-        snprintf(default_name, sizeof default_name, "@rpath/%.*s.dylib", (int)n, base);
-        install_name = default_name;
+    if (!o.convert.install_name) {
+        if (default_install_name(o.in_path, default_name, sizeof default_name) != 0) {
+            fprintf(stderr, "henge-convert: input name too long\n");
+            return 1;
+        }
+        o.convert.install_name = default_name;
     }
-    opts.install_name = install_name;
 
     size_t size;
-    uint8_t *elf = read_file(in_path, &size);
-    if (!elf) { perror(in_path); return 1; }
-
+    uint8_t *elf = read_file(o.in_path, &size);
+    if (!elf) { perror(o.in_path); return 1; }
     struct henge_convert_result res;
     char err[512];
-    if (henge_convert(elf, size, &opts, &res, err, sizeof err) != 0) {
-        fprintf(stderr, "henge-convert: %s: %s\n", in_path, err);
-        free(elf);
+    int rc = henge_convert(elf, size, &o.convert, &res, err, sizeof err);
+    free(elf);
+    if (rc != 0) {
+        fprintf(stderr, "henge-convert: %s: %s\n", o.in_path, err);
         return 1;
     }
-    free(elf);
-
-    if (sign) {
-        /* Identifier: install name basename without extension (e.g. "libadd"). */
-        const char *b = strrchr(install_name, '/');
-        b = b ? b + 1 : install_name;
-        char ident[256];
-        snprintf(ident, sizeof ident, "%.*s", (int)strcspn(b, "."), b);
-        uint8_t *signed_mo;
-        size_t signed_size;
-        struct henge_signer *signer = NULL;
-        if (identity_name) {
-            signer = henge_signer_from_keychain(identity_name, err, sizeof err);
-        } else if (p12_path) {
-            size_t p12_size;
-            uint8_t *p12 = read_file(p12_path, &p12_size);
-            if (!p12) { perror(p12_path); henge_convert_result_free(&res); return 1; }
-            signer = henge_signer_from_pkcs12(p12, p12_size, getenv("HENGE_P12_PASSWORD"), err, sizeof err);
-            free(p12);
-        }
-        if ((identity_name || p12_path) && !signer) {
-            fprintf(stderr, "henge-convert: %s\n", err);
-            henge_convert_result_free(&res);
-            return 1;
-        }
-        int sign_rc = signer ? henge_sign_identity(res.macho, res.macho_size, ident, signer, &signed_mo, &signed_size, err, sizeof err)
-                             : henge_sign_adhoc(res.macho, res.macho_size, ident, &signed_mo, &signed_size, err, sizeof err);
-        henge_signer_free(signer);
-        if (sign_rc != 0) {
-            fprintf(stderr, "henge-convert: %s: signing failed: %s\n", in_path, err);
-            henge_convert_result_free(&res);
-            return 1;
-        }
-        free(res.macho);
-        res.macho = signed_mo;
-        res.macho_size = signed_size;
+    if (o.sign && sign_result(&o, &res) != 0) {
+        henge_convert_result_free(&res);
+        return 1;
     }
 
-    int rc = 0;
-    if (write_file(out_path, res.macho, res.macho_size) != 0) { perror(out_path); rc = 1; }
-    if (!rc && manifest_path) {
-        /* henge_convert doesn't know the file name; splice "input" in after the opening brace. */
-        const char *base = strrchr(in_path, '/');
-        base = base ? base + 1 : in_path;
-        FILE *f = fopen(manifest_path, "wb");
-        if (f) {
-            fputs("{\n  \"input\": \"", f);
-            for (const char *p = base; *p; p++) {
-                if (*p == '"' || *p == '\\') fputc('\\', f);
-                if ((unsigned char)*p < 0x20) fprintf(f, "\\u%04x", (unsigned char)*p);
-                else fputc(*p, f);
-            }
-            fputs("\",", f);
-            fputs(res.manifest_json + 1, f); /* skip '{' */
-            if (fclose(f) != 0) f = NULL;
-        }
-        if (!f) { perror(manifest_path); rc = 1; }
+    if (write_file(o.out_path, res.macho, res.macho_size) != 0) {
+        perror(o.out_path);
+        rc = 1;
+    } else if (o.manifest_path && write_manifest(o.manifest_path, base_name(o.in_path), res.manifest_json) != 0) {
+        perror(o.manifest_path);
+        rc = 1;
+    } else {
+        printf("%s -> %s (%zu bytes): svc %u, tpidr_el0 %u patched\n", o.in_path, o.out_path, res.macho_size,
+               res.svc_count, res.tpidr_count);
     }
-    if (!rc) printf("%s -> %s (%zu bytes): svc %u, tpidr_el0 %u patched\n", in_path, out_path, res.macho_size,
-                    res.svc_count, res.tpidr_count);
-    print_warnings(in_path, &res);
+    print_warnings(o.in_path, &res);
     henge_convert_result_free(&res);
     return rc;
 }

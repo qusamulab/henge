@@ -18,6 +18,7 @@
 #define L_ERANGE 34
 #define L_EDEADLK 35
 #define L_ENOSYS 38
+#define L_EILSEQ 84
 #define L_ETIMEDOUT 110
 
 int hr_errno_to_linux(int darwin_errno);

@@ -1,8 +1,7 @@
 #include "host_egl.h"
+#include "../runtime/shim.h"
 
 #include <stddef.h>
-
-extern void *henge_shim_lookup(const char *name);
 
 /* Values from <EGL/egl.h>. */
 enum {

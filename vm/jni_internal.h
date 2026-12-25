@@ -6,6 +6,7 @@
 #ifndef HENGE_JNI_INTERNAL_H
 #define HENGE_JNI_INTERNAL_H
 
+#include "descriptors.h"
 #include "vm.h"
 #include "henge/jni.h"
 
@@ -32,7 +33,7 @@ struct reference {
 struct lease { const void *ptr; void *allocated; Ref ref; size_t pin; struct lease *next; };
 struct loaded_library {
     struct henge_image *image; struct loaded_library *next;
-    int status; /* 0 loading, 1 ready, -1 failed (images cannot be unloaded) */
+    enum { LIBRARY_LOADING, LIBRARY_READY, LIBRARY_FAILED } status; /* images cannot be unloaded, so failure sticks */
     Thread *owner;
     struct registration *registrations;
 };
@@ -52,10 +53,6 @@ static inline int jni_version_supported(jint version)
 {
     return version == JNI_VERSION_1_2 || version == JNI_VERSION_1_4 || version == JNI_VERSION_1_6;
 }
-/* The descriptor after the one p starts, within a method signature's parameters. */
-static inline const char *jni_next_type(const char *p)
-{ while (*p == '[') p++; if (*p == 'L') { const char *end = strchr(p, ';'); return end ? end + 1 : p + strlen(p); } return p + 1; }
-
 _Noreturn void jni_fatal(const char *message); /* misuse that ART would abort on */
 
 struct reference *jni_ref_cell(Thread *t, jobject object); /* NULL for null; aborts on a stale token */

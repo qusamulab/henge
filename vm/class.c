@@ -230,24 +230,24 @@ static int run_initializer(Thread *t, Class *c)
 
 int vm_init_class(Thread *t, Class *c)
 {
-    if (c->state >= 3) {
-        if (c->state == 4) {
+    if (c->state >= CLASS_INITIALIZED) {
+        if (c->state == CLASS_ERROR) {
             vm_throw(t, "Ljava/lang/NoClassDefFoundError;", c->name);
             return -1;
         }
         return 0;
     }
-    if (c->state == 2) {
+    if (c->state == CLASS_INITIALIZING) {
         if (c->init_thread == t)
             return 0; /* a use from within its own <clinit> */
         vm_await_class(t, c);
         if (vm_thread_stopping(t)) { t->exception = t->vm->stop_error; return -1; }
         return vm_init_class(t, c);
     }
-    c->state = 2;
+    c->state = CLASS_INITIALIZING;
     c->init_thread = t;
     int ok = run_initializer(t, c) == 0;
-    c->state = ok ? 3 : 4;
+    c->state = ok ? CLASS_INITIALIZED : CLASS_ERROR;
     c->init_thread = NULL;
     vm_class_ready(t->vm);
     return ok ? 0 : -1;

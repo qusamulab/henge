@@ -39,18 +39,18 @@ def varargs(name, ret, params):
                      f"    add x{named}, sp, #192", f"    bl _j_{name}V",
                      "    ldr x30, [sp, #240]", "    add sp, sp, #256", "    ret", ""])
 
-for prefix, mode in (("", 0), ("Nonvirtual", 1), ("Static", 2)):
+for prefix, mode in (("", "CALL_VIRTUAL"), ("Nonvirtual", "CALL_NONVIRTUAL"), ("Static", "CALL_STATIC")):
     for name, ret, _ in types + [("Void", "void", "V")]:
         base = f"Call{prefix}{name}Method"
-        params = [("JNIEnv *", "env"), ("jclass" if mode == 2 else "jobject", "receiver")]
-        if mode == 1: params.append(("jclass", "clazz"))
+        params = [("JNIEnv *", "env"), ("jclass" if prefix == "Static" else "jobject", "receiver")]
+        if prefix == "Nonvirtual": params.append(("jclass", "clazz"))
         params.append(("jmethodID", "id"))
         varargs(base, ret, params)
         for suffix, argtype in (("A", "const jvalue *"), ("V", "va_list")):
             implemented.add(base + suffix)
             decl = ", ".join(t + " " + n for t, n in params + [(argtype, "args")])
             lines += [f"{ret} j_{base}{suffix}({decl}) {{", "    ENTER;"]
-            if mode == 1: lines += ["    (void)clazz;"]
+            if prefix == "Nonvirtual": lines += ["    (void)clazz;"]
             call = f"call_method(t, receiver, id, {'args, NULL' if suffix == 'A' else 'NULL, (struct android_va *)args'}, {mode})"
             if ret == "void": lines += [f"    {call};"]
             else: lines += [f"    uint64_t bits = {call};", f"    return {output(ret)};"]
@@ -60,7 +60,7 @@ for suffix, argtype in (("A", "const jvalue *"), ("V", "va_list")):
     implemented.add("NewObject" + suffix)
     lines += [f"jobject j_NewObject{suffix}(JNIEnv *env, jclass clazz, jmethodID id, {argtype} args) {{",
               "    ENTER;", "    jobject result = j_AllocObject(env, clazz);", "    if (!result) return NULL;",
-              f"    call_method(t, result, id, {'args, NULL' if suffix == 'A' else 'NULL, (struct android_va *)args'}, 1);",
+              f"    call_method(t, result, id, {'args, NULL' if suffix == 'A' else 'NULL, (struct android_va *)args'}, CALL_NONVIRTUAL);",
               "    return t->exception ? NULL : result;", "}"]
 
 for name, ret, code in types:

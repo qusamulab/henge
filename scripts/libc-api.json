@@ -474,7 +474,7 @@
     {
       "name": "__ctype_get_mb_cur_max",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "__cxa_atexit",
@@ -499,7 +499,7 @@
     {
       "name": "__sF",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_printf.c"
     },
     {
       "name": "__stack_chk_fail",
@@ -509,17 +509,15 @@
     {
       "name": "__system_property_get",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_posix.c"
     },
     {
       "name": "abort",
-      "category": "direct",
-      "source": "runtime/shim/shim.c"
+      "category": "direct"
     },
     {
       "name": "abs",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "acos",
@@ -545,7 +543,7 @@
     {
       "name": "android_set_abort_message",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_posix.c"
     },
     {
       "name": "asin",
@@ -623,13 +621,12 @@
     },
     {
       "name": "bsearch",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "btowc",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "calloc",
@@ -642,13 +639,11 @@
     },
     {
       "name": "ceil",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "ceilf",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "clock_gettime",
@@ -663,7 +658,7 @@
     {
       "name": "closelog",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_posix.c"
     },
     {
       "name": "cos",
@@ -745,13 +740,11 @@
     },
     {
       "name": "fabs",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "fabsf",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "fclose",
@@ -765,12 +758,12 @@
     {
       "name": "feof",
       "category": "handwritten",
-      "source": "runtime/shim/shim_libc.c"
+      "source": "runtime/shim/shim_printf.c"
     },
     {
       "name": "ferror",
       "category": "handwritten",
-      "source": "runtime/shim/shim_libc.c"
+      "source": "runtime/shim/shim_printf.c"
     },
     {
       "name": "fflush",
@@ -803,33 +796,27 @@
     },
     {
       "name": "floor",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "floorf",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "fmax",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "fmaxf",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "fmin",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "fminf",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "fmod",
@@ -861,7 +848,7 @@
     {
       "name": "fprintf",
       "category": "handwritten",
-      "source": "runtime/shim/shim_libc.c"
+      "source": "runtime/shim/shim_printf.c"
     },
     {
       "name": "fputc",
@@ -897,13 +884,12 @@
     },
     {
       "name": "free",
-      "category": "direct",
-      "source": "runtime/shim/shim.c"
+      "category": "direct"
     },
     {
       "name": "freelocale",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "fseek",
@@ -960,12 +946,11 @@
     {
       "name": "getauxval",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_posix.c"
     },
     {
       "name": "getenv",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "hypot",
@@ -987,108 +972,98 @@
     },
     {
       "name": "isalnum",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "isalpha",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "isdigit",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "islower",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "isprint",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "ispunct",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "isspace",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "isupper",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "iswalpha_l",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "iswblank_l",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "iswcntrl_l",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "iswdigit_l",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "iswlower_l",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "iswprint_l",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "iswpunct_l",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "iswspace_l",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "iswupper_l",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "iswxdigit_l",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "isxdigit",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "labs",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "localeconv",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "log",
@@ -1149,52 +1124,47 @@
     {
       "name": "mbrlen",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "mbrtowc",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "mbsnrtowcs",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "mbsrtowcs",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "mbtowc",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "memchr",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "memcmp",
-      "category": "direct",
-      "source": "runtime/shim/shim.c"
+      "category": "direct"
     },
     {
       "name": "memcpy",
-      "category": "direct",
-      "source": "runtime/shim/shim.c"
+      "category": "direct"
     },
     {
       "name": "memmove",
-      "category": "direct",
-      "source": "runtime/shim/shim.c"
+      "category": "direct"
     },
     {
       "name": "memset",
-      "category": "direct",
-      "source": "runtime/shim/shim.c"
+      "category": "direct"
     },
     {
       "name": "nanosleep",
@@ -1208,12 +1178,12 @@
     {
       "name": "newlocale",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "openlog",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_posix.c"
     },
     {
       "name": "pipe",
@@ -1256,192 +1226,192 @@
     {
       "name": "printf",
       "category": "handwritten",
-      "source": "runtime/shim/shim_libc.c"
+      "source": "runtime/shim/shim_printf.c"
     },
     {
       "name": "pthread_attr_destroy",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_attr_getstacksize",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_attr_init",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_attr_setdetachstate",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_attr_setstacksize",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_cond_broadcast",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_cond_destroy",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_cond_init",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_cond_signal",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_cond_timedwait",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_cond_wait",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_create",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_detach",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_equal",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_getspecific",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_join",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_key_create",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_key_delete",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_mutex_destroy",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_mutex_init",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_mutex_lock",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_mutex_trylock",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_mutex_unlock",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_mutexattr_destroy",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_mutexattr_gettype",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_mutexattr_init",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_mutexattr_settype",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_once",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_rwlock_destroy",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_rwlock_init",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_rwlock_rdlock",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_rwlock_tryrdlock",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_rwlock_trywrlock",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_rwlock_unlock",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_rwlock_wrlock",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_self",
       "category": "handwritten",
-      "source": "runtime/shim/shim_posix.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "pthread_setspecific",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_pthread.c"
     },
     {
       "name": "puts",
@@ -1453,13 +1423,11 @@
     },
     {
       "name": "qsort",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "rand",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "read",
@@ -1486,23 +1454,21 @@
     },
     {
       "name": "round",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "roundf",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "setbuf",
       "category": "handwritten",
-      "source": "runtime/shim/shim_libc.c"
+      "source": "runtime/shim/shim_printf.c"
     },
     {
       "name": "setlocale",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "sin",
@@ -1539,12 +1505,12 @@
     {
       "name": "snprintf",
       "category": "handwritten",
-      "source": "runtime/shim/shim_libc.c"
+      "source": "runtime/shim/shim_printf.c"
     },
     {
       "name": "sprintf",
       "category": "handwritten",
-      "source": "runtime/shim/shim_libc.c"
+      "source": "runtime/shim/shim_printf.c"
     },
     {
       "name": "sqrt",
@@ -1564,48 +1530,41 @@
     },
     {
       "name": "srand",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "sscanf",
       "category": "handwritten",
-      "source": "runtime/shim/shim_libc.c"
+      "source": "runtime/shim/shim_printf.c"
     },
     {
       "name": "strcasecmp",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "strcat",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "strchr",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "strcmp",
-      "category": "direct",
-      "source": "runtime/shim/shim.c"
+      "category": "direct"
     },
     {
       "name": "strcoll_l",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "strcpy",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "strcspn",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "strdup",
@@ -1623,37 +1582,32 @@
     {
       "name": "strerror_r",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_posix.c"
     },
     {
       "name": "strftime_l",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "strlen",
-      "category": "direct",
-      "source": "runtime/shim/shim.c"
+      "category": "direct"
     },
     {
       "name": "strncasecmp",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "strncat",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "strncmp",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "strncpy",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "strndup",
@@ -1666,23 +1620,19 @@
     },
     {
       "name": "strnlen",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "strrchr",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "strspn",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "strstr",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "strtod",
@@ -1704,13 +1654,11 @@
     },
     {
       "name": "strtok",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "strtok_r",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "strtol",
@@ -1725,12 +1673,12 @@
     {
       "name": "strtold",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "strtold_l",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "strtoll",
@@ -1745,7 +1693,7 @@
     {
       "name": "strtoll_l",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "strtoul",
@@ -1770,32 +1718,32 @@
     {
       "name": "strtoull_l",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "strxfrm_l",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "swprintf",
       "category": "handwritten",
-      "source": "runtime/shim/shim_libc.c"
+      "source": "runtime/shim/shim_printf.c"
     },
     {
       "name": "syscall",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_posix.c"
     },
     {
       "name": "sysconf",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_posix.c"
     },
     {
       "name": "syslog",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_posix.c"
     },
     {
       "name": "tan",
@@ -1839,38 +1787,34 @@
     },
     {
       "name": "tolower",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "toupper",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "towlower_l",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "towupper_l",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "trunc",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "truncf",
-      "category": "direct",
-      "source": "runtime/shim/shim_libc.c"
+      "category": "direct"
     },
     {
       "name": "uselocale",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "usleep",
@@ -1880,102 +1824,102 @@
     {
       "name": "vasprintf",
       "category": "handwritten",
-      "source": "runtime/shim/shim_libc.c"
+      "source": "runtime/shim/shim_printf.c"
     },
     {
       "name": "vfprintf",
       "category": "handwritten",
-      "source": "runtime/shim/shim_libc.c"
+      "source": "runtime/shim/shim_printf.c"
     },
     {
       "name": "vsnprintf",
       "category": "handwritten",
-      "source": "runtime/shim/shim_libc.c"
+      "source": "runtime/shim/shim_printf.c"
     },
     {
       "name": "vsprintf",
       "category": "handwritten",
-      "source": "runtime/shim/shim_libc.c"
+      "source": "runtime/shim/shim_printf.c"
     },
     {
       "name": "vsscanf",
       "category": "handwritten",
-      "source": "runtime/shim/shim_libc.c"
+      "source": "runtime/shim/shim_printf.c"
     },
     {
       "name": "wcrtomb",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "wcscoll_l",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "wcslen",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "wcsnrtombs",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "wcstod",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "wcstof",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "wcstol",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "wcstold",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "wcstoll",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "wcstoul",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "wcstoull",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "wcsxfrm_l",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "wctob",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "wmemchr",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "wmemcmp",
       "category": "handwritten",
-      "source": "runtime/shim/shim_cxx.c"
+      "source": "runtime/shim/shim_locale.c"
     },
     {
       "name": "write",

@@ -36,7 +36,7 @@ static void jni_name(char *out, size_t cap, const char *text, int descriptor)
 static void *find_export(Thread *t, const char *name)
 {
     for (struct loaded_library *l = jni_state(t->vm)->libraries; l; l = l->next) {
-        if (l->status < 0 || (!l->status && l->owner != t)) continue;
+        if (l->status == LIBRARY_FAILED || (l->status == LIBRARY_LOADING && l->owner != t)) continue;
         void *p = henge_dlsym(l->image, name);
         if (p) return p;
     }
@@ -77,7 +77,7 @@ uint64_t vm_jni_invoke(Thread *t, Method *m, uint32_t *args)
     call_arg(&f, (uintptr_t)env, 0, &ng, &nf);
     Ref self = (m->access & ACC_STATIC) ? vm_class_object(t, m->cls) : args[w++];
     call_arg(&f, (uintptr_t)jni_local(t, self), 0, &ng, &nf);
-    for (const char *p = strchr(m->sig, '(') + 1; *p != ')'; p = jni_next_type(p)) {
+    for (const char *p = strchr(m->sig, '(') + 1; *p != ')'; p = descriptor_next(p)) {
         char type = *p;
         uint64_t bits = args[w++];
         if (type == 'J' || type == 'D') bits |= (uint64_t)args[w++] << 32;
@@ -117,7 +117,7 @@ static void settle_registrations(struct loaded_library *l)
 {
     while (l->registrations) {
         struct registration *r = l->registrations; l->registrations = r->next;
-        if (l->status < 0) r->method->jni_native = r->previous;
+        if (l->status == LIBRARY_FAILED) r->method->jni_native = r->previous;
         free(r);
     }
 }
@@ -133,15 +133,15 @@ int vm_jni_load(Thread *t, const char *name)
     if (!image) { vm_throw(t, "Ljava/lang/UnsatisfiedLinkError;", err); return -1; }
     struct jni_state *s = jni_state(t->vm);
     for (struct loaded_library *l = s->libraries; l; l = l->next) if (l->image == image) {
-        if (l->status == 1 || (!l->status && l->owner == t)) return 0;
-        vm_throw(t, "Ljava/lang/UnsatisfiedLinkError;", l->status < 0 ? "previous JNI_OnLoad failed" : "JNI_OnLoad is in progress on another thread");
+        if (l->status == LIBRARY_READY || (l->status == LIBRARY_LOADING && l->owner == t)) return 0;
+        vm_throw(t, "Ljava/lang/UnsatisfiedLinkError;", l->status == LIBRARY_FAILED ? "previous JNI_OnLoad failed" : "JNI_OnLoad is in progress on another thread");
         return -1;
     }
     struct loaded_library *l = calloc(1, sizeof *l);
     if (!l) { vm_throw(t, "Ljava/lang/OutOfMemoryError;", NULL); return -1; }
     l->image = image; l->next = s->libraries; l->owner = t; s->libraries = l;
-    if (run_onload(t, l) != 0) { l->status = -1; return -1; }
-    l->status = t->exception ? -1 : 1;
+    if (run_onload(t, l) != 0) { l->status = LIBRARY_FAILED; return -1; }
+    l->status = t->exception ? LIBRARY_FAILED : LIBRARY_READY;
     settle_registrations(l);
     return t->exception ? -1 : 0;
 }

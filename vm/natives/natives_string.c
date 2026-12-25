@@ -1,4 +1,4 @@
-/* java.lang.String operations, constructors and formatting. */
+/* java.lang.String operations, and constructors. */
 #include "natives.h"
 
 #include <stdio.h>
@@ -254,15 +254,17 @@ NATIVE(string_get_bytes)
     return r;
 }
 
-NATIVE(string_value_of_obj)
+uint64_t string_value_of(Thread *t, Ref value)
 {
-    if (!a[0]) return vm_new_string_utf8(t, "null");
-    Object *o = obj(t, a[0]);
-    if (o->kind == OBJ_STRING) return a[0];
+    if (!value) return vm_new_string_utf8(t, "null");
+    Object *o = obj(t, value);
+    if (o->kind == OBJ_STRING) return value;
     Method *m = vm_lookup_virtual(o->cls, t->vm->sig_to_string);
     if (!m) return vm_new_string_utf8(t, "?");
-    return vm_invoke(t, m, (uint32_t[]){a[0]});
+    return vm_invoke(t, m, (uint32_t[]){value});
 }
+
+NATIVE(string_value_of_obj) { return string_value_of(t, a[0]); }
 
 NATIVE(string_value_of_chars)
 {
@@ -317,86 +319,6 @@ static uint64_t init_from_bytes(Thread *t, Ref self, Ref bytes, int32_t off, int
 NATIVE(string_init_bytes) { if (!a[1]) return npe(t); return init_from_bytes(t, a[0], a[1], 0, (int32_t)obj(t, a[1])->length); }
 NATIVE(string_init_bytes_range) { if (!a[1]) return npe(t); return init_from_bytes(t, a[0], a[1], (int32_t)a[2], (int32_t)a[3]); }
 
-/* String.format: %d %i %s %f %x %X %c %b %n %% with flags, width and precision */
-static double box_double(Thread *t, Ref r, int *ok)
-{
-    Object *o = obj(t, r);
-    *ok = 1;
-    if (!o) { *ok = 0; return 0; }
-    const char *n = o->cls->name;
-    if (!strcmp(n, "Ljava/lang/Double;")) return u2d(o->u.words);
-    if (!strcmp(n, "Ljava/lang/Float;")) return (double)u2f(o->u.words[0]);
-    if (!strcmp(n, "Ljava/lang/Integer;") || !strcmp(n, "Ljava/lang/Short;") || !strcmp(n, "Ljava/lang/Byte;")) return (double)(int32_t)o->u.words[0];
-    if (!strcmp(n, "Ljava/lang/Long;")) return (double)(int64_t)vm_wide(o->u.words);
-    *ok = 0;
-    return 0;
-}
-
-static int64_t box_long(Thread *t, Ref r, int *ok)
-{
-    Object *o = obj(t, r);
-    *ok = 1;
-    if (!o) { *ok = 0; return 0; }
-    const char *n = o->cls->name;
-    if (!strcmp(n, "Ljava/lang/Long;")) return (int64_t)vm_wide(o->u.words);
-    if (!strcmp(n, "Ljava/lang/Integer;") || !strcmp(n, "Ljava/lang/Short;") || !strcmp(n, "Ljava/lang/Byte;")) return (int32_t)o->u.words[0];
-    if (!strcmp(n, "Ljava/lang/Character;")) return (int64_t)o->u.words[0];
-    *ok = 0;
-    return 0;
-}
-
-NATIVE(string_format)
-{
-    if (!a[0]) return npe(t);
-    char *fmt = vm_string_utf8(t->vm, a[0]);
-    Object *args = a[1] ? obj(t, a[1]) : NULL;
-    uint32_t nargs = args ? args->length : 0, ai = 0;
-    char out[4096];
-    size_t k = 0;
-    for (const char *p = fmt; *p && k < sizeof out - 64; p++) {
-        if (*p != '%') { out[k++] = *p; continue; }
-        char spec[32];
-        size_t sl = 0;
-        spec[sl++] = *p++;
-        while (*p && strchr("-+ #0123456789.,", *p) && sl < 20) { if (*p != ',') spec[sl++] = *p; p++; }
-        char conv = *p;
-        if (!conv) break;
-        if (conv == '%') { out[k++] = '%'; continue; }
-        if (conv == 'n') { out[k++] = '\n'; continue; }
-        Ref arg = ai < nargs ? ((uint32_t *)args->u.bytes)[ai++] : 0;
-        char piece[512];
-        int ok;
-        if (conv == 'd' || conv == 'x' || conv == 'X' || conv == 'o') {
-            int64_t v = box_long(t, arg, &ok);
-            spec[sl++] = 'l'; spec[sl++] = 'l'; spec[sl++] = conv; spec[sl] = 0;
-            snprintf(piece, sizeof piece, spec, (long long)v);
-        } else if (conv == 'f' || conv == 'e' || conv == 'g' || conv == 'E') {
-            double v = box_double(t, arg, &ok);
-            spec[sl++] = conv; spec[sl] = 0;
-            snprintf(piece, sizeof piece, spec, v);
-        } else if (conv == 'c') {
-            int64_t v = box_long(t, arg, &ok);
-            snprintf(piece, sizeof piece, "%c", (int)v);
-        } else if (conv == 'b') {
-            Object *bo = obj(t, arg);
-            snprintf(piece, sizeof piece, "%s", !bo ? "false" : (bo->cls->name[1] == 'j' && !strcmp(bo->cls->name, "Ljava/lang/Boolean;") ? (bo->u.words[0] ? "true" : "false") : "true"));
-        } else { /* %s and anything else: String.valueOf(arg) */
-            Ref sr = (Ref)string_value_of_obj(t, (uint32_t[]){arg});
-            char *u = vm_string_utf8(t->vm, sr);
-            spec[sl++] = 's'; spec[sl] = 0;
-            snprintf(piece, sizeof piece, spec, u);
-            free(u);
-        }
-        size_t n = strlen(piece);
-        if (n > sizeof out - 1 - k) n = sizeof out - 1 - k; /* truncate rather than overflow */
-        memcpy(out + k, piece, n);
-        k += n;
-    }
-    out[k] = 0;
-    free(fmt);
-    return vm_new_string_utf8(t, out);
-}
-
 void vm_register_string_natives(VM *vm)
 {
     const char *S = "Ljava/lang/String;";
@@ -440,5 +362,4 @@ void vm_register_string_natives(VM *vm)
     R(S, "getBytes", "()[B", string_get_bytes);
     R(S, "valueOf", "(Ljava/lang/Object;)Ljava/lang/String;", string_value_of_obj);
     R(S, "valueOf", "([C)Ljava/lang/String;", string_value_of_chars);
-    R(S, "format", "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;", string_format);
 }

@@ -19,6 +19,7 @@
 
 #include "henge/henge.h"
 #include "runtime/android.h"
+#include "runtime/shim.h"
 
 typedef void *EGLHandle;
 typedef int32_t EGLint;
@@ -305,7 +306,6 @@ static EGLHandle he_eglGetCurrentDisplay(void) { return t_context ? HE_DISPLAY :
 
 static void *he_eglGetProcAddress(const char *name)
 {
-    extern void *henge_shim_lookup(const char *);
     return henge_shim_lookup(name);
 }
 
@@ -323,6 +323,16 @@ static void he_glGetIntegerv(GLenum pname, GLint *data)
 }
 
 /* GL_COLOR / GL_DEPTH / GL_STENCIL name the default framebuffer's attachments. */
+static GLenum framebuffer_attachment(GLenum attachment)
+{
+    switch (attachment) {
+    case GL_COLOR: return GL_COLOR_ATTACHMENT0;
+    case GL_DEPTH: return GL_DEPTH_ATTACHMENT;
+    case GL_STENCIL: return GL_STENCIL_ATTACHMENT;
+    default: return attachment;
+    }
+}
+
 static void he_glInvalidateFramebuffer(GLenum target, GLsizei n, const GLenum *attachments)
 {
     GLenum mapped[8];
@@ -330,9 +340,7 @@ static void he_glInvalidateFramebuffer(GLenum target, GLsizei n, const GLenum *a
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &bound);
     if (n > 8 || (GLuint)bound != default_fbo()) { glInvalidateFramebuffer(target, n, attachments); return; }
     for (GLsizei i = 0; i < n; i++)
-        mapped[i] = attachments[i] == 0x1800 ? GL_COLOR_ATTACHMENT0
-                    : attachments[i] == 0x1801 ? GL_DEPTH_ATTACHMENT
-                    : attachments[i] == 0x1802 ? GL_STENCIL_ATTACHMENT : attachments[i];
+        mapped[i] = framebuffer_attachment(attachments[i]);
     glInvalidateFramebuffer(target, n, mapped);
 }
 

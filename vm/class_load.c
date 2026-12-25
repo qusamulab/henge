@@ -263,7 +263,7 @@ static Class *load_class(VM *vm, const char *name, Dex *dex, const uint8_t *def)
     collect_ref_offsets(c);
     load_methods(vm, c, &p, ndirect, nvirtual);
     build_vtable(c);
-    c->state = 1;
+    c->state = CLASS_LINKED;
     index_find(vm, name, 1)->cls = c;
     add_class(vm, c);
     return c;
@@ -285,7 +285,7 @@ Class *vm_array_class(VM *vm, const char *descriptor)
     c->array_kind = descriptor[1];
     c->access = ACC_PUBLIC | ACC_FINAL;
     c->super = vm->cls_object;
-    c->state = 3;
+    c->state = CLASS_INITIALIZED;
     c->component = component;
     if (c->super) {
         c->vtable = c->super->vtable;
@@ -322,7 +322,7 @@ Class *vm_primitive_class(VM *vm, char desc)
     char name[2] = {desc, 0};
     c->name = vm_intern(vm, name);
     c->access = ACC_PUBLIC | ACC_FINAL | ACC_ABSTRACT;
-    c->state = 3;
+    c->state = CLASS_INITIALIZED;
     vm->primitives[(unsigned char)desc] = c;
     add_class(vm, c);
     return c;

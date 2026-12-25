@@ -25,6 +25,8 @@ struct APKPreparation {
     // Increment when conversion/patch-island layout or code-signing output changes.
     private static let converterVersion = "converter-4-island-2"
     private static let signingVersion = "cms-2"
+    /// A short lifetime prevents indefinite reuse of signatures made with short-lived identities.
+    private static let signatureLifetime: TimeInterval = 86_400
     private static let lock = NSLock()
 
     private static var platform: henge_platform {
@@ -37,30 +39,49 @@ struct APKPreparation {
         #endif
     }
 
-    static func digest(of url: URL) throws -> String {
-        let file = try FileHandle(forReadingFrom: url)
-        defer { try? file.close() }
-        var hash = SHA256()
-        while let data = try file.read(upToCount: 1 << 20), !data.isEmpty { hash.update(data: data) }
-        return hash.finalize().map { String(format: "%02x", $0) }.joined()
-    }
+    // MARK: Conversion
 
+    /// Converts every ARM64 library of the APK, or returns the cached result. A library that fails
+    /// to convert is reported in `Library.error`; it does not fail the others.
     static func prepare(_ apk: URL, cache: URL = cacheDirectory) throws -> Prepared {
-        let digest = try digest(of: apk)
-        let key = "\(digest)-\(converterVersion)-\(platform.rawValue)"
+        let key = "\(try digest(of: apk))-\(converterVersion)-\(platform.rawValue)"
+        let directory = cache.appendingPathComponent(key, isDirectory: true)
         lock.lock()
         defer { lock.unlock() }
-        let fm = FileManager.default
-        let directory = cache.appendingPathComponent(key, isDirectory: true)
-        let report = directory.appendingPathComponent("libraries.json")
-        if let data = try? Data(contentsOf: report), let libraries = try? JSONDecoder().decode([Library].self, from: data),
-           libraries.allSatisfy({ $0.error != nil || ($0.digest != nil && (try? Self.digest(of: directory.appendingPathComponent($0.dylibName))) == $0.digest) }) {
+        if let libraries = cachedLibraries(in: directory) {
             return Prepared(digest: key, directory: directory, libraries: libraries)
         }
-        try fm.createDirectory(at: cache, withIntermediateDirectories: true)
-        let staging = cache.appendingPathComponent(".prepare-\(UUID().uuidString)", isDirectory: true)
-        try fm.createDirectory(at: staging, withIntermediateDirectories: true)
-        defer { try? fm.removeItem(at: staging) }
+        let libraries = try replaceDirectory(directory, stagingPrefix: ".prepare", in: cache) { staging in
+            let libraries = try convertLibraries(of: apk, into: staging)
+            try JSONEncoder().encode(libraries)
+                .write(to: staging.appendingPathComponent("libraries.json"), options: .atomic)
+            return libraries
+        }
+        return Prepared(digest: key, directory: directory, libraries: libraries)
+    }
+
+    /// On-demand native code uses the same file-backed converter and certificate-keyed signer.
+    static func prepareLibrary(_ input: URL, signer: UnsafePointer<henge_signer>?,
+                               cache: URL = cacheDirectory) throws -> URL {
+        let key = "elf-\(try digest(of: input))-\(converterVersion)-\(platform.rawValue)"
+        let directory = cache.appendingPathComponent(key, isDirectory: true)
+        let library = Library(name: "library.so")
+        try convertIfNeeded(input, to: directory.appendingPathComponent(library.dylibName),
+                            record: directory.appendingPathComponent("digest"))
+        let prepared = Prepared(digest: key, directory: directory, libraries: [library])
+        return try sign(prepared, signer: signer, cache: cache).appendingPathComponent(library.dylibName)
+    }
+
+    /// The report of an earlier conversion, if all its files are still intact.
+    private static func cachedLibraries(in directory: URL) -> [Library]? {
+        guard let data = try? Data(contentsOf: directory.appendingPathComponent("libraries.json")),
+              let libraries = try? JSONDecoder().decode([Library].self, from: data),
+              libraries.allSatisfy({ $0.error != nil || isIntact($0, in: directory, digest: $0.digest) })
+        else { return nil }
+        return libraries
+    }
+
+    private static func convertLibraries(of apk: URL, into staging: URL) throws -> [Library] {
         var err = [CChar](repeating: 0, count: 512)
         guard let handle = henge_apk_open(apk.path, &err, err.count) else {
             throw PreparationError(message: String(cString: err))
@@ -72,113 +93,159 @@ struct APKPreparation {
             throw PreparationError(message: "Could not list ARM64 libraries.")
         }
         defer { free(indices) }
+
         var libraries: [Library] = [], names = Set<String>()
-        for index in 0..<count {
-            guard let indices, let entry = henge_apk_name(handle, indices[index]) else { continue }
+        for index in UnsafeBufferPointer(start: indices, count: count) {
+            guard let entry = henge_apk_name(handle, index) else { continue }
             let name = (String(cString: entry) as NSString).lastPathComponent
             guard names.insert(name).inserted else {
                 throw PreparationError(message: "The APK contains duplicate library entries: \(name)")
             }
-            var library = Library(name: name)
-            let elf = staging.appendingPathComponent("input.so")
-            defer { try? fm.removeItem(at: elf) }
-            guard henge_apk_extract_file(handle, indices[index], elf.path, &err, err.count) == 0 else {
-                library.error = String(cString: err); libraries.append(library); continue
-            }
-            var result = henge_convert_result()
-            defer { henge_convert_result_free(&result) }
-            let rc = "@rpath/\(library.dylibName)".withCString { installName in
-                var opts = henge_convert_opts(platform: platform, install_name: installName, link_libsystem: 0)
-                return henge_convert_file(elf.path, staging.appendingPathComponent(library.dylibName).path,
-                                          &opts, &result, &err, err.count)
-            }
-            guard rc == 0 else {
-                library.error = String(cString: err); libraries.append(library); continue
-            }
-            library.digest = try Self.digest(of: staging.appendingPathComponent(library.dylibName))
-            library.imports = (0..<result.nimports).map {
-                Symbol(name: String(cString: result.imports[$0].name), weak: result.imports[$0].weak != 0,
-                       type: UInt32(result.imports[$0].type))
-            }
-            library.exports = (0..<result.nexports).map { String(cString: result.exports[$0].name) }
-            if let manifest = result.manifest_json,
-               let object = try? JSONSerialization.jsonObject(with: Data(String(cString: manifest).utf8)) as? [String: Any] {
-                library.soname = object["soname"] as? String
-                library.needed = object["needed"] as? [String] ?? []
-            }
-            libraries.append(library)
+            libraries.append(try convertEntry(index, named: name, of: handle, into: staging))
         }
-        try JSONEncoder().encode(libraries).write(to: staging.appendingPathComponent("libraries.json"), options: .atomic)
-        if fm.fileExists(atPath: directory.path) { try fm.removeItem(at: directory) }
-        try fm.moveItem(at: staging, to: directory)
-        return Prepared(digest: key, directory: directory, libraries: libraries)
+        return libraries
     }
 
-    /// On-demand native code uses the same file-backed converter and certificate-keyed signer.
-    static func prepareLibrary(_ input: URL, signer: UnsafePointer<henge_signer>?,
-                               cache: URL = cacheDirectory) throws -> URL {
-        let key = "elf-\(try digest(of: input))-\(converterVersion)-\(platform.rawValue)"
-        let directory = cache.appendingPathComponent(key, isDirectory: true)
-        let output = directory.appendingPathComponent("library.dylib")
-        let prepared: Prepared = try {
-            lock.lock(); defer { lock.unlock() }
-            let fm = FileManager.default
-            try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-            let record = directory.appendingPathComponent("digest")
-            let expected = try? String(contentsOf: record, encoding: .utf8)
-            if expected == nil || (try? digest(of: output)) != expected {
-                var result = henge_convert_result()
-                defer { henge_convert_result_free(&result) }
-                var err = [CChar](repeating: 0, count: 512)
-                let rc = "@rpath/library.dylib".withCString { installName in
-                    var opts = henge_convert_opts(platform: platform, install_name: installName, link_libsystem: 0)
-                    return henge_convert_file(input.path, output.path, &opts, &result, &err, err.count)
-                }
-                guard rc == 0 else { throw PreparationError(message: String(cString: err)) }
-                try digest(of: output).write(to: record, atomically: true, encoding: .utf8)
-            }
-            return Prepared(digest: key, directory: directory, libraries: [Library(name: "library.so")])
-        }()
-        return try sign(prepared, signer: signer, cache: cache).appendingPathComponent("library.dylib")
+    private static func convertEntry(_ index: Int, named name: String, of handle: OpaquePointer,
+                                     into staging: URL) throws -> Library {
+        var library = Library(name: name)
+        let elf = staging.appendingPathComponent("input.so")
+        defer { try? FileManager.default.removeItem(at: elf) }
+        var err = [CChar](repeating: 0, count: 512)
+        guard henge_apk_extract_file(handle, index, elf.path, &err, err.count) == 0 else {
+            library.error = String(cString: err)
+            return library
+        }
+        let output = staging.appendingPathComponent(library.dylibName)
+        do {
+            try convert(elf, to: output) { library.record($0) }
+        } catch let error as PreparationError {
+            library.error = error.message
+            return library
+        }
+        library.digest = try digest(of: output)
+        return library
     }
 
-    static func sign(_ prepared: Prepared, signer: UnsafePointer<henge_signer>?,
-                     cache: URL = cacheDirectory) throws -> URL {
-        let fingerprint: String
-        if let signer {
-            fingerprint = SHA256.hash(data: Data(bytes: signer.pointee.cert, count: signer.pointee.cert_len))
-                .map { String(format: "%02x", $0) }.joined()
-        } else { fingerprint = "adhoc" }
+    private static func convertIfNeeded(_ input: URL, to output: URL, record: URL) throws {
         lock.lock()
         defer { lock.unlock() }
-        let fm = FileManager.default
-        let signed = cache.appendingPathComponent("\(prepared.digest)-\(signingVersion)-\(fingerprint)", isDirectory: true)
-        let stamp = signed.appendingPathComponent("signed-at")
-        // A short TTL prevents indefinite reuse of signatures made with short-lived identities.
-        if let attrs = try? fm.attributesOfItem(atPath: stamp.path), let date = attrs[.modificationDate] as? Date,
-           (0..<86400).contains(Date().timeIntervalSince(date)),
-           let record = try? Data(contentsOf: signed.appendingPathComponent("signed-files.json")),
-           let hashes = try? JSONDecoder().decode([String: String].self, from: record),
-           prepared.libraries.allSatisfy({ $0.error != nil || (hashes[$0.dylibName] != nil && (try? Self.digest(of: signed.appendingPathComponent($0.dylibName))) == hashes[$0.dylibName]) }) {
-            return signed
+        try FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let expected = try? String(contentsOf: record, encoding: .utf8), (try? digest(of: output)) == expected {
+            return
         }
-        let staging = cache.appendingPathComponent(".sign-\(UUID().uuidString)", isDirectory: true)
+        try convert(input, to: output)
+        try digest(of: output).write(to: record, atomically: true, encoding: .utf8)
+    }
+
+    /// Converts one ELF file to an unsigned dylib. `report` sees the result before it is freed.
+    private static func convert(_ elf: URL, to output: URL, report: (henge_convert_result) -> Void = { _ in }) throws {
+        var result = henge_convert_result()
+        defer { henge_convert_result_free(&result) }
+        var err = [CChar](repeating: 0, count: 512)
+        let status = "@rpath/\(output.lastPathComponent)".withCString { installName in
+            var opts = henge_convert_opts(platform: platform, install_name: installName, link_libsystem: 0)
+            return henge_convert_file(elf.path, output.path, &opts, &result, &err, err.count)
+        }
+        guard status == 0 else { throw PreparationError(message: String(cString: err)) }
+        report(result)
+    }
+
+    // MARK: Signing
+
+    /// Signs the converted libraries (ad hoc without a signer), or returns the cached signed copies.
+    static func sign(_ prepared: Prepared, signer: UnsafePointer<henge_signer>?,
+                     cache: URL = cacheDirectory) throws -> URL {
+        let identity = signer.map {
+            hex(SHA256.hash(data: Data(bytes: $0.pointee.cert, count: $0.pointee.cert_len)))
+        } ?? "adhoc"
+        let signed = cache.appendingPathComponent("\(prepared.digest)-\(signingVersion)-\(identity)", isDirectory: true)
+        lock.lock()
+        defer { lock.unlock() }
+        if isSigned(prepared, in: signed) { return signed }
+        try replaceDirectory(signed, stagingPrefix: ".sign", in: cache) { staging in
+            var hashes: [String: String] = [:]
+            for library in prepared.libraries where library.error == nil {
+                let output = staging.appendingPathComponent(library.dylibName)
+                try sign(library, from: prepared.directory, to: output, signer: signer)
+                hashes[library.dylibName] = try digest(of: output)
+            }
+            try JSONEncoder().encode(hashes).write(to: staging.appendingPathComponent("signed-files.json"))
+            try Data().write(to: staging.appendingPathComponent("signed-at"))
+        }
+        return signed
+    }
+
+    private static func sign(_ library: Library, from directory: URL, to output: URL,
+                             signer: UnsafePointer<henge_signer>?) throws {
+        let input = directory.appendingPathComponent(library.dylibName)
+        let identifier = String(library.name.dropLast(".so".count))
+        var err = [CChar](repeating: 0, count: 512)
+        guard henge_sign_file(input.path, output.path, identifier, signer, &err, err.count) == 0 else {
+            throw PreparationError(message: "Sign \(library.name): \(String(cString: err))")
+        }
+    }
+
+    /// Whether `directory` holds an intact and recent signature of every converted library.
+    private static func isSigned(_ prepared: Prepared, in directory: URL) -> Bool {
+        let stamp = directory.appendingPathComponent("signed-at")
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: stamp.path),
+              let date = attributes[.modificationDate] as? Date,
+              (0..<signatureLifetime).contains(Date().timeIntervalSince(date)),
+              let record = try? Data(contentsOf: directory.appendingPathComponent("signed-files.json")),
+              let hashes = try? JSONDecoder().decode([String: String].self, from: record)
+        else { return false }
+        return prepared.libraries.allSatisfy {
+            $0.error != nil || isIntact($0, in: directory, digest: hashes[$0.dylibName])
+        }
+    }
+
+    // MARK: Files
+
+    static func digest(of url: URL) throws -> String {
+        let file = try FileHandle(forReadingFrom: url)
+        defer { try? file.close() }
+        var hash = SHA256()
+        while let data = try file.read(upToCount: 1 << 20), !data.isEmpty { hash.update(data: data) }
+        return hex(hash.finalize())
+    }
+
+    private static func hex(_ digest: SHA256.Digest) -> String {
+        digest.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func isIntact(_ library: Library, in directory: URL, digest expected: String?) -> Bool {
+        guard let expected else { return false }
+        return (try? digest(of: directory.appendingPathComponent(library.dylibName))) == expected
+    }
+
+    /// Fills a staging directory and moves it into place, so `directory` is never half-written.
+    @discardableResult
+    private static func replaceDirectory<T>(_ directory: URL, stagingPrefix: String, in cache: URL,
+                                            fill: (URL) throws -> T) throws -> T {
+        let fm = FileManager.default
+        let staging = cache.appendingPathComponent("\(stagingPrefix)-\(UUID().uuidString)", isDirectory: true)
         try fm.createDirectory(at: staging, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: staging) }
-        var err = [CChar](repeating: 0, count: 512)
-        var hashes: [String: String] = [:]
-        for library in prepared.libraries where library.error == nil {
-            let input = prepared.directory.appendingPathComponent(library.dylibName)
-            let output = staging.appendingPathComponent(library.dylibName)
-            guard henge_sign_file(input.path, output.path, String(library.name.dropLast(3)), signer, &err, err.count) == 0 else {
-                throw PreparationError(message: "Sign \(library.name): \(String(cString: err))")
-            }
-            hashes[library.dylibName] = try digest(of: output)
+        let value = try fill(staging)
+        if fm.fileExists(atPath: directory.path) { try fm.removeItem(at: directory) }
+        try fm.moveItem(at: staging, to: directory)
+        return value
+    }
+}
+
+private extension APKPreparation.Library {
+    /// Copies the converter's report, whose C strings are freed after the conversion.
+    mutating func record(_ result: henge_convert_result) {
+        imports = (0..<result.nimports).map {
+            APKPreparation.Symbol(name: String(cString: result.imports[$0].name), weak: result.imports[$0].weak != 0,
+                                  type: UInt32(result.imports[$0].type))
         }
-        try JSONEncoder().encode(hashes).write(to: staging.appendingPathComponent("signed-files.json"))
-        try Data().write(to: staging.appendingPathComponent("signed-at"))
-        if fm.fileExists(atPath: signed.path) { try fm.removeItem(at: signed) }
-        try fm.moveItem(at: staging, to: signed)
-        return signed
+        exports = (0..<result.nexports).map { String(cString: result.exports[$0].name) }
+        if let manifest = result.manifest_json,
+           let object = try? JSONSerialization.jsonObject(with: Data(String(cString: manifest).utf8)) as? [String: Any] {
+            soname = object["soname"] as? String
+            needed = object["needed"] as? [String] ?? []
+        }
     }
 }

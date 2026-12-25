@@ -175,11 +175,9 @@ static int cert_fields(const uint8_t *cert, size_t len, struct tlv *serial, stru
         return -1;
     *serial = t;
     p += t.total;
-    for (int skip = 0; skip < 1; skip++) { /* signature algorithm */
-        if (tlv_read(p, tend, &t))
-            return -1;
-        p += t.total;
-    }
+    if (tlv_read(p, tend, &t)) /* signature algorithm */
+        return -1;
+    p += t.total;
     if (tlv_read(p, tend, issuer) || issuer->tag != TAG_SEQ)
         return -1;
     p += issuer->total;
@@ -230,40 +228,32 @@ static void b64_20(const uint8_t in[20], char out[29])
     out[o] = 0;
 }
 
-int hc_cms_build(const struct henge_signer *sg, const uint8_t *cd, size_t cd_len, int dummy_sig, uint8_t **out,
-                 size_t *out_len, char *err, size_t errlen)
+/* The property list Apple's cdhashes attribute holds. Returns its length. */
+static int cdhash_plist(const uint8_t digest[CC_SHA256_DIGEST_LENGTH], char *plist, size_t cap)
 {
-    *out = NULL;
-    *out_len = 0;
-    struct tlv serial, issuer, subject, wwdr_serial, wwdr_issuer, wwdr_subject;
-    if (cert_fields(sg->cert, sg->cert_len, &serial, &issuer, &subject))
-        return hc_fail(err, errlen, "not a valid X.509 certificate");
-    if (cert_fields(hc_apple_wwdr_g3, hc_apple_wwdr_g3_len, &wwdr_serial, &wwdr_issuer, &wwdr_subject))
-        return hc_fail(err, errlen, "internal error: bad bundled certificate");
-    if (issuer.total != wwdr_subject.total || memcmp(issuer.start, wwdr_subject.start, issuer.total) != 0)
-        return hc_fail(err, errlen,
-                       "the certificate was not issued by Apple Worldwide Developer Relations CA (G3); other issuers are not supported");
-
-    uint8_t digest[CC_SHA256_DIGEST_LENGTH];
-    CC_SHA256(cd, (CC_LONG)cd_len, digest);
-
     char b64[29];
     b64_20(digest, b64);
+    return snprintf(plist, cap,
+                    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                    "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
+                    "<plist version=\"1.0\">\n"
+                    "<dict>\n"
+                    "\t<key>cdhashes</key>\n"
+                    "\t<array>\n"
+                    "\t\t<data>\n"
+                    "\t\t%s\n"
+                    "\t\t</data>\n"
+                    "\t</array>\n"
+                    "</dict>\n"
+                    "</plist>\n",
+                    b64);
+}
+
+/* The signed attributes, in the order codesign writes them. */
+static void add_signed_attributes(struct buf *attrs, const uint8_t digest[CC_SHA256_DIGEST_LENGTH])
+{
     char plist[512];
-    int plist_len = snprintf(plist, sizeof plist,
-                             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                             "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
-                             "<plist version=\"1.0\">\n"
-                             "<dict>\n"
-                             "\t<key>cdhashes</key>\n"
-                             "\t<array>\n"
-                             "\t\t<data>\n"
-                             "\t\t%s\n"
-                             "\t\t</data>\n"
-                             "\t</array>\n"
-                             "</dict>\n"
-                             "</plist>\n",
-                             b64);
+    int plist_len = cdhash_plist(digest, plist, sizeof plist);
 
     time_t now = time(NULL);
     struct tm tm;
@@ -271,57 +261,42 @@ int hc_cms_build(const struct henge_signer *sg, const uint8_t *cd, size_t cd_len
     char when[16];
     strftime(when, sizeof when, "%y%m%d%H%M%SZ", &tm);
 
-    /* signed attributes, in the order codesign writes them */
-    struct buf attrs = {0}, v = {0};
+    struct buf v = {0};
     buf_tlv(&v, TAG_OID, OID_DATA, sizeof OID_DATA);
-    ADD_ATTR(&attrs, OID_CONTENT_TYPE, &v);
+    ADD_ATTR(attrs, OID_CONTENT_TYPE, &v);
     buf_free(&v);
     buf_tlv(&v, TAG_UTCTIME, (const uint8_t *)when, 13);
-    ADD_ATTR(&attrs, OID_SIGNING_TIME, &v);
+    ADD_ATTR(attrs, OID_SIGNING_TIME, &v);
     buf_free(&v);
-    buf_tlv(&v, TAG_OCTET, digest, sizeof digest);
-    ADD_ATTR(&attrs, OID_MESSAGE_DIGEST, &v);
+    buf_tlv(&v, TAG_OCTET, digest, CC_SHA256_DIGEST_LENGTH);
+    ADD_ATTR(attrs, OID_MESSAGE_DIGEST, &v);
     buf_free(&v);
     {
         struct buf inner = {0};
         ADD_OID(&inner, OID_SHA256);
-        buf_tlv(&inner, TAG_OCTET, digest, sizeof digest);
+        buf_tlv(&inner, TAG_OCTET, digest, CC_SHA256_DIGEST_LENGTH);
         buf_wrap(&v, TAG_SEQ, &inner);
-        ADD_ATTR(&attrs, OID_APPLE_CDHASH_V2, &v);
+        ADD_ATTR(attrs, OID_APPLE_CDHASH_V2, &v);
         buf_free(&v);
     }
     buf_tlv(&v, TAG_OCTET, (const uint8_t *)plist, (size_t)plist_len);
-    ADD_ATTR(&attrs, OID_APPLE_CDHASH_PLIST, &v);
+    ADD_ATTR(attrs, OID_APPLE_CDHASH_PLIST, &v);
     buf_free(&v);
+}
 
-    /* The signature covers the attributes as a SET (tag 0x31); in SignerInfo they are [0] IMPLICIT. */
-    struct buf to_sign = {0};
-    buf_tlv(&to_sign, TAG_SET, attrs.p, attrs.n);
-    uint8_t *sig = calloc(1, sg->signature_len);
-    if (!sig || to_sign.oom || attrs.oom) {
-        free(sig);
-        buf_free(&attrs);
-        buf_free(&to_sign);
-        return hc_fail(err, errlen, "out of memory");
-    }
-    if (!dummy_sig && sg->sign(sg->user, to_sign.p, to_sign.n, sig, err, errlen) != 0) {
-        free(sig);
-        buf_free(&attrs);
-        buf_free(&to_sign);
-        return -1;
-    }
-    buf_free(&to_sign);
-
+/* ContentInfo { SignedData } around the signer's certificate chain and its one SignerInfo. Empties attrs. */
+static struct buf signed_data(const struct henge_signer *sg, const struct tlv *issuer, const struct tlv *serial,
+                              struct buf *attrs, const uint8_t *sig)
+{
     struct buf si = {0}, ias = {0};
     buf_add(&si, "\x02\x01\x01", 3); /* version 1 */
-    buf_add(&ias, issuer.start, issuer.total);
-    buf_add(&ias, serial.start, serial.total);
+    buf_add(&ias, issuer->start, issuer->total);
+    buf_add(&ias, serial->start, serial->total);
     buf_wrap(&si, TAG_SEQ, &ias);
     ADD_ALG(&si, OID_SHA256);
-    buf_wrap(&si, TAG_CTX0, &attrs);
+    buf_wrap(&si, TAG_CTX0, attrs);
     ADD_ALG(&si, OID_SHA256_RSA);
     buf_tlv(&si, TAG_OCTET, sig, sg->signature_len);
-    free(sig);
 
     struct buf sd = {0}, tmp = {0}, certs = {0}, signers = {0};
     buf_add(&sd, "\x02\x01\x01", 3); /* version 1 */
@@ -344,6 +319,48 @@ int hc_cms_build(const struct henge_signer *sg, const uint8_t *cd, size_t cd_len
     buf_free(&ctx);
     struct buf all = {0};
     buf_wrap(&all, TAG_SEQ, &ci);
+    return all;
+}
+
+int hc_cms_build(const struct henge_signer *sg, const uint8_t *cd, size_t cd_len, int dummy_sig, uint8_t **out,
+                 size_t *out_len, char *err, size_t errlen)
+{
+    *out = NULL;
+    *out_len = 0;
+    struct tlv serial, issuer, subject, wwdr_serial, wwdr_issuer, wwdr_subject;
+    if (cert_fields(sg->cert, sg->cert_len, &serial, &issuer, &subject))
+        return hc_fail(err, errlen, "not a valid X.509 certificate");
+    if (cert_fields(hc_apple_wwdr_g3, hc_apple_wwdr_g3_len, &wwdr_serial, &wwdr_issuer, &wwdr_subject))
+        return hc_fail(err, errlen, "internal error: bad bundled certificate");
+    if (issuer.total != wwdr_subject.total || memcmp(issuer.start, wwdr_subject.start, issuer.total) != 0)
+        return hc_fail(err, errlen,
+                       "the certificate was not issued by Apple Worldwide Developer Relations CA (G3); other issuers are not supported");
+
+    uint8_t digest[CC_SHA256_DIGEST_LENGTH];
+    CC_SHA256(cd, (CC_LONG)cd_len, digest);
+    struct buf attrs = {0};
+    add_signed_attributes(&attrs, digest);
+
+    /* The signature covers the attributes as a SET (tag 0x31); in SignerInfo they are [0] IMPLICIT. */
+    struct buf to_sign = {0};
+    buf_tlv(&to_sign, TAG_SET, attrs.p, attrs.n);
+    uint8_t *sig = calloc(1, sg->signature_len);
+    if (!sig || to_sign.oom || attrs.oom) {
+        free(sig);
+        buf_free(&attrs);
+        buf_free(&to_sign);
+        return hc_fail(err, errlen, "out of memory");
+    }
+    if (!dummy_sig && sg->sign(sg->user, to_sign.p, to_sign.n, sig, err, errlen) != 0) {
+        free(sig);
+        buf_free(&attrs);
+        buf_free(&to_sign);
+        return -1;
+    }
+    buf_free(&to_sign);
+
+    struct buf all = signed_data(sg, &issuer, &serial, &attrs, sig);
+    free(sig);
     if (all.oom) {
         buf_free(&all);
         return hc_fail(err, errlen, "out of memory");

@@ -1,7 +1,7 @@
 /* Private interfaces shared by the APK reader's translation units (not installed).
  *
- *   apk.c   archive lifetime, enumeration and indexed name lookup
- *   zip.c   ZIP central directory, entry extraction (stored / deflate)
+ *   apk.c         archive lifetime, enumeration and indexed name lookup
+ *   zip.c         ZIP central directory, entry extraction (stored / deflate)
  *   axml.c        binary XML (AndroidManifest.xml) parsing
  *   resources.c   default application label from resources.arsc
  *   string_pool.c shared XML and resource table strings

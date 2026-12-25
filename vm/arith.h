@@ -49,6 +49,16 @@ DEFINE_INTEGER_OP(arith_long, int64_t, uint64_t, 64)
 DEFINE_REAL_OP(arith_float, float, fmodf)
 DEFINE_REAL_OP(arith_double, double, fmod)
 
+/* float / double -> int / long: truncates, saturates at the type's limits, and turns NaN into 0. */
+#define DEFINE_CONVERSION(name, from, to, above, below, max, min) \
+    static inline to name(from x) { return x != x ? 0 : x >= (above) ? (max) : x <= (below) ? (min) : (to)x; }
+
+DEFINE_CONVERSION(f2i, float, int32_t, 2147483648.0f, -2147483648.0f, INT32_MAX, INT32_MIN)
+DEFINE_CONVERSION(d2i, double, int32_t, 2147483648.0, -2147483649.0, INT32_MAX, INT32_MIN)
+DEFINE_CONVERSION(f2l, float, int64_t, 9223372036854775808.0f, -9223372036854775808.0f, INT64_MAX, INT64_MIN)
+DEFINE_CONVERSION(d2l, double, int64_t, 9223372036854775808.0, -9223372036854775808.0, INT64_MAX, INT64_MIN)
+
+#undef DEFINE_CONVERSION
 #undef DEFINE_INTEGER_OP
 #undef DEFINE_REAL_OP
 

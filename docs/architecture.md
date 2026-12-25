@@ -161,7 +161,7 @@ Subprocess tests exercise a trap inside converted code and a missing-function ab
 | EGL | Implemented on EAGL (`app/HengeHost/Platform/EGLShim.m`); framebuffer 0 is mapped to the layer's framebuffer |
 | GLES 2 and 3.0 | Generated ABI boundary to iOS OpenGL ES (see below) |
 | Vulkan | Not done. MoltenVK |
-| `AInputQueue` / `AInputEvent` | `UITouch`, `UIPress` for external keyboards, a Back button (`keys.c`, `input.c`). `GCController` not done |
+| `AInputQueue` / `AInputEvent` | `UITouch`, `UIPress` for external keyboards, a Back button (`touches.c`, `keys.c`, `input.c`). `GCController` not done |
 | `AAssetManager` | Read `assets/` from the APK |
 | AAudio | AudioUnit (`AudioShim.m`) |
 | OpenSL ES | Not done |

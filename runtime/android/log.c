@@ -36,7 +36,7 @@ void henge_log_message(int priority, const char *tag, const char *message)
     log_emit(priority, tag, message ? message : "");
 }
 
-/* __android_log_print is variadic: see shim_libc.c for how its arguments are recovered. */
+/* __android_log_print is variadic: see shim_printf.c for how its arguments are recovered. */
 static int shim_log_print(int prio, const char *tag, const char *fmt, uint64_t a3, uint64_t a4, uint64_t a5,
                           uint64_t a6, uint64_t a7, double d0, double d1, double d2, double d3, double d4,
                           double d5, double d6, double d7, uint64_t s0, uint64_t s1, uint64_t s2, uint64_t s3,
