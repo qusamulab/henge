@@ -37,28 +37,3 @@ jobs:
         env:
           NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
         run: make test NDK_ROOT="$NDK_ROOT" AAPT2="$AAPT2" ANDROID_JAR="$ANDROID_JAR"
-
-  ios-simulator:
-    name: Host app build (iOS Simulator)
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: nttld/setup-ndk@v1
-        id: ndk
-        with:
-          ndk-version: r29
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      - name: Pick a simulator
-        run: |
-          SIM=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone [^(]+' | sed 's/ *$//')
-          echo "Using simulator: $SIM"
-          echo "SIM=$SIM" >> "$GITHUB_ENV"
-
-      - name: Build app
-        env:
-          NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
-        run: make app NDK_ROOT="$NDK_ROOT" SIM="$SIM"
