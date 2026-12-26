@@ -2,7 +2,7 @@
  * jni_entry.S is the only variable-signature call boundary. All VM data is protected by
  * vm_enter/vm_leave (ENTER). */
 #include "jni_internal.h"
-#include "threads.h"
+#include "../threads.h"
 
 #include <stdio.h>
 #include <stdlib.h>

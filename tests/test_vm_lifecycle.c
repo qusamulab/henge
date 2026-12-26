@@ -1,5 +1,5 @@
 /* Repeated VM lifetimes, GC accounting and cleanup after failed APK startup. */
-#include "vm/descriptors.h"
+#include "vm/dex/descriptors.h"
 
 #include <assert.h>
 #include <stdio.h>

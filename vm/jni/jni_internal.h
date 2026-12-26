@@ -6,8 +6,8 @@
 #ifndef HENGE_JNI_INTERNAL_H
 #define HENGE_JNI_INTERNAL_H
 
-#include "descriptors.h"
-#include "vm.h"
+#include "../dex/descriptors.h"
+#include "../vm.h"
 #include "henge/jni.h"
 
 #include <string.h>

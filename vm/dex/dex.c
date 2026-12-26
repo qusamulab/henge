@@ -1,6 +1,6 @@
 /* DEX file access. Input is untrusted-ish (the app's own APK) but still bounds-checked at the
  * table level; the interpreter trusts verified-looking bytecode. */
-#include "vm.h"
+#include "../vm.h"
 #include "dex_read.h"
 
 #include <stdio.h>

@@ -1,6 +1,6 @@
 /* JavaVM: the invocation interface, each thread's JNIEnv, and the lifetime of the JNI state. */
 #include "jni_internal.h"
-#include "threads.h"
+#include "../threads.h"
 #include "henge/henge.h"
 
 #include <stdlib.h>
