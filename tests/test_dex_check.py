@@ -13,8 +13,8 @@ spec.loader.exec_module(scanner)
 class DexCheck(unittest.TestCase):
     def test_bundled_tests_have_no_missing_executable_references(self):
         boot = [scanner.Dex((ROOT / p).read_bytes()) for p in ("vm/core/henge-core.dex", "vm/android/henge-android.dex")]
-        app = scanner.Dex((ROOT / "vm/tests/vmtest.dex").read_bytes())
-        self.assertEqual(scanner.check([app], boot), [])
+        for app in ("vm/tests/vmtest.dex", "vm/tests/hosttest.dex", "samples/kcatch/kcatch.dex"):
+            self.assertEqual(scanner.check([scanner.Dex((ROOT / app).read_bytes())], boot), [], app)
 
     def test_missing_and_inherited_members(self):
         definitions = {"LA;": dict(parents=[], methods={("ok", "()I")}, fields={("value", "I")}),

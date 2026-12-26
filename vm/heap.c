@@ -122,6 +122,47 @@ void vm_unpin(VM *vm, size_t pin)
     if (pin < vm->pin_hint) vm->pin_hint = pin;
 }
 
+/* ---- native data of Java objects ---- */
+
+struct peer { Ref owner; void *data; void (*release)(void *); size_t cost; };
+
+void vm_attach_peer(VM *vm, Ref owner, void *data, void (*release)(void *), size_t cost)
+{
+    if (vm->npeers == vm->cap_peers) {
+        vm->cap_peers = vm->cap_peers ? vm->cap_peers * 2 : 64;
+        vm->peers = realloc(vm->peers, vm->cap_peers * sizeof *vm->peers);
+        if (!vm->peers)
+            abort();
+    }
+    vm->peers[vm->npeers++] = (struct peer){owner, data, release, cost};
+    vm->live_bytes += cost;
+    if (vm->live_bytes > vm->gc_threshold)
+        vm->gc_wanted = 1;
+}
+
+/* Releases the data of unmarked objects (of all objects if `all`) and returns the cost of the rest. */
+static size_t sweep_peers(VM *vm, int all)
+{
+    size_t kept = 0, cost = 0;
+    for (size_t i = 0; i < vm->npeers; i++) {
+        struct peer p = vm->peers[i];
+        if (all || !vm_obj(vm, p.owner)->mark) {
+            p.release(p.data);
+        } else {
+            vm->peers[kept++] = p;
+            cost += p.cost;
+        }
+    }
+    vm->npeers = kept;
+    return cost;
+}
+
+void vm_release_peers(VM *vm)
+{
+    sweep_peers(vm, 1);
+    free(vm->peers);
+}
+
 /* ---- collection ---- */
 
 struct gray {
@@ -188,7 +229,7 @@ void vm_gc(Thread *self)
     free(g.items);
     vm_jni_sweep_weak(vm);
 
-    size_t live = 0;
+    size_t live = sweep_peers(vm, 0);
     for (uint32_t r = 1; r < vm->table_size; r++) {
         Object *o = vm->table[r];
         if (is_free_slot(o))

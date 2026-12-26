@@ -15,10 +15,15 @@ public interface SurfaceHolder {
     void addCallback(Callback c);
     void removeCallback(Callback c);
     Surface getSurface();
+    android.graphics.Rect getSurfaceFrame();
+    android.graphics.Canvas lockCanvas();
+    android.graphics.Canvas lockCanvas(android.graphics.Rect dirty);
+    android.graphics.Canvas lockHardwareCanvas();
+    void unlockCanvasAndPost(android.graphics.Canvas canvas);
     boolean isCreating();
     void setType(int type);
     void setFormat(int format);
-    /** Ignored: the surface always has the window's size. */
+    /** Ignored: the surface always has its view's size. */
     void setFixedSize(int width, int height);
     void setSizeFromLayout();
     void setKeepScreenOn(boolean on);

@@ -3,10 +3,10 @@ import UIKit
 
 /// The surface the guest draws into, its touches, and keys from an external keyboard.
 final class GameSurfaceView: UIView {
-    override class var layerClass: AnyClass { CAEAGLLayer.self }
+    let display = GameDisplay(scale: UIScreen.main.scale)
 
-    /// First layout with a real size: (CAEAGLLayer, width, height) in pixels.
-    var onReady: ((UnsafeMutableRawPointer, Int, Int) -> Void)?
+    /// First layout with a real size, in pixels.
+    var onReady: ((GameDisplay, Int, Int) -> Void)?
     var onResize: ((Int, Int) -> Void)?
     var onTouch: ((henge_touch_phase, Int32, Float, Float) -> Void)?
     var onKey: ((Int32, Bool) -> Void)?
@@ -21,34 +21,30 @@ final class GameSurfaceView: UIView {
         isOpaque = true
         isMultipleTouchEnabled = true
         backgroundColor = .black
-        let eagl = layer as! CAEAGLLayer
-        eagl.isOpaque = true
-        eagl.contentsScale = UIScreen.main.scale
-        eagl.drawableProperties = [kEAGLDrawablePropertyRetainedBacking: false,
-                                   kEAGLDrawablePropertyColorFormat: kEAGLColorFormatRGBA8]
+        display.attach(to: layer)
     }
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     private var pixelSize: (Int, Int) {
-        let s = layer.contentsScale
-        return (Int(bounds.width * s), Int(bounds.height * s))
+        (Int(bounds.width * display.scale), Int(bounds.height * display.scale))
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        display.layout(in: bounds)
         let (w, h) = pixelSize
         guard w > 0, h > 0 else { return }
         if reported {
             onResize?(w, h)
         } else {
             reported = true
-            onReady?(Unmanaged.passUnretained(layer).toOpaque(), w, h)
+            onReady?(display, w, h)
         }
     }
 
     private func send(_ touches: Set<UITouch>, _ phase: henge_touch_phase) {
-        let scale = Float(layer.contentsScale)
+        let scale = Float(display.scale)
         for t in touches {
             let key = ObjectIdentifier(t)
             if phase == HENGE_TOUCH_BEGAN {
@@ -110,7 +106,7 @@ struct GameSurface: UIViewRepresentable {
 
     func makeUIView(context: Context) -> GameSurfaceView {
         let v = GameSurfaceView()
-        v.onReady = { [weak runner] layer, w, h in runner?.startActivity(layer: layer, width: w, height: h) }
+        v.onReady = { [weak runner] display, w, h in runner?.startActivity(display: display, width: w, height: h) }
         v.onResize = { [weak runner] w, h in runner?.resize(width: w, height: h) }
         v.onTouch = { [weak runner] phase, id, x, y in runner?.touch(phase, id: id, x: x, y: y) }
         v.onKey = { [weak runner] code, down in runner?.key(code, down: down) }

@@ -200,6 +200,7 @@ struct VM {
     Ref *string_pool; size_t nstring_pool, cap_string_pool; /* interned String objects (GC roots) */
     Ref *string_index; size_t cap_string_index;             /* open-addressed by vm_string_hash */
     const char *sig_to_string;                              /* interned "toString()Ljava/lang/String;" */
+    struct peer *peers; size_t npeers, cap_peers;           /* vm_attach_peer */
     struct native_entry *natives;
     size_t nnatives, cap_natives;
     char errbuf[512];
@@ -265,6 +266,10 @@ Ref vm_new_array(Thread *t, Class *array_cls, uint32_t length);
 size_t vm_pin(VM *vm, Ref r); /* keeps r alive; the result is for vm_unpin */
 void vm_unpin(VM *vm, size_t pin);
 void vm_gc(Thread *t);
+/* Ties native data to a Java object: released when the object is collected or the VM is destroyed.
+ * `cost` in bytes counts towards the next collection. */
+void vm_attach_peer(VM *vm, Ref owner, void *data, void (*release)(void *data), size_t cost);
+void vm_release_peers(VM *vm); /* for vm_destroy */
 
 Ref vm_new_string_utf8(Thread *t, const char *s);
 Ref vm_new_string_utf16(Thread *t, const uint16_t *chars, uint32_t n);
@@ -303,6 +308,15 @@ static inline uint64_t vm_wide(const uint32_t *a) { return (uint64_t)a[0] | ((ui
 enum { VM_LOG_WARN = 5, VM_LOG_ERROR = 6 }; /* android.util.Log priorities */
 extern void (*vm_android_log)(int prio, const char *tag, const char *msg);
 extern void (*vm_asset_reader)(const char *name, uint8_t **data, size_t *size); /* assets/<name> of the running APK */
+/* The window of the running Activity (android.view.ViewRoot), or NULL. Called without the interpreter lock,
+ * except native_window. */
+struct vm_window {
+    void *(*native_window)(void);                         /* struct ANativeWindow* behind the shown SurfaceView */
+    void (*place_surface)(int x, int y, int width, int height);
+    void (*show)(int plane, const uint32_t *argb, int width, int height); /* argb NULL hides the plane */
+    int (*can_show)(void);
+};
+extern const struct vm_window *vm_window;
 
 /* ---- hot-path helpers (inline: called on nearly every opcode) ---- */
 

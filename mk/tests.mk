@@ -2,9 +2,9 @@
 VM_TESTS := test_vm test_vm_ops test_vm_lifecycle test_vm_host test_jni test_vm_jni_host
 APK_TESTS := test_apk test_apk_index
 TESTS := $(VM_TESTS) $(APK_TESTS) test_layout test_m1 test_patch test_dl test_scope \
-         test_shim test_cxx test_activity test_gl test_library test_files test_runtime_features
+         test_shim test_cxx test_activity test_gl test_library test_gamepad test_files test_runtime_features
 TEST_TARGETS := test-layout test-m1 test-patch test-dl test-scope test-shim test-cxx test-activity \
-                test-vm test-vm-ops test-vm-lifecycle test-vm-host test-jni test-vm-jni-host test-apk test-library \
+                test-vm test-vm-ops test-vm-lifecycle test-vm-host test-jni test-vm-jni-host test-apk test-library test-gamepad \
                 test-gl test-files test-runtime-features test-generated test-sign
 
 .PHONY: tests test $(TEST_TARGETS)
@@ -26,6 +26,9 @@ test-generated: ## verify generated boundaries and the DEX reference scanner
 	python3 scripts/generate-jni.py --check
 	python3 tests/test_dex_check.py
 
+# android.graphics draws with these.
+VM_LDLIBS := -framework CoreFoundation -framework CoreGraphics -framework CoreText -framework ImageIO
+
 # Most tests drive converted code through the runtime (+ the APK reader for assets).
 $(B)/tests/test_%: tests/test_%.c $(RUNTIME_LIBS)
 	@mkdir -p $(@D)
@@ -33,7 +36,7 @@ $(B)/tests/test_%: tests/test_%.c $(RUNTIME_LIBS)
 
 $(addprefix $(B)/tests/,$(VM_TESTS)): $(B)/tests/%: tests/%.c $(B)/libhenge-vm.a $(RUNTIME_LIBS)
 	@mkdir -p $(@D)
-	$(COMPILE.c) -I. $< $(B)/libhenge-vm.a $(RUNTIME_LIBS) -lz -lm $(LDFLAGS) $(LDLIBS) -o $@
+	$(COMPILE.c) -I. $< $(B)/libhenge-vm.a $(RUNTIME_LIBS) -lz -lm $(VM_LDLIBS) $(LDFLAGS) $(LDLIBS) -o $@
 
 $(B)/tests/test_layout: tests/test_layout.c
 	@mkdir -p $(@D)
@@ -48,10 +51,14 @@ LIBRARY_SWIFT_SRCS := tests/test_library_features.swift \
                       $(wildcard app/HengeHost/Features/Library/Data/*.swift)
 BRIDGING_HEADER := app/HengeHost/Core/henge-Bridging-Header.h
 
-$(B)/tests/test_library: tests/test_library.swift $(LIBRARY_SWIFT_SRCS) $(CONVERT_LIBS) $(BRIDGING_HEADER) $(wildcard include/henge/*.h)
+$(B)/tests/test_library: tests/test_library.swift $(LIBRARY_SWIFT_SRCS) $(B)/libhenge-vm.a $(CONVERT_LIBS) $(BRIDGING_HEADER) $(wildcard include/henge/*.h)
 	@mkdir -p $(@D)
 	xcrun swiftc -parse-as-library -Iinclude -import-objc-header $(BRIDGING_HEADER) \
-	  tests/test_library.swift $(LIBRARY_SWIFT_SRCS) $(CONVERT_LIBS) -lz -framework Security -o $@
+	  tests/test_library.swift $(LIBRARY_SWIFT_SRCS) $(B)/libhenge-vm.a $(CONVERT_LIBS) -lz -framework Security $(VM_LDLIBS) -o $@
+
+$(B)/tests/test_gamepad: tests/test_gamepad.swift app/HengeHost/Core/Launch/GamepadInput.swift $(RUNTIME_LIBS) $(BRIDGING_HEADER) $(wildcard include/henge/*.h)
+	@mkdir -p $(@D)
+	xcrun swiftc -parse-as-library -Iinclude -import-objc-header $(BRIDGING_HEADER) $(filter %.swift,$^) $(RUNTIME_LIBS) -lz -o $@
 
 # Converted dylibs for the macOS tests, ad-hoc signed by henge-convert's built-in
 # signer and checked with Apple's codesign. Always reconverted (FORCE) so CONVERT_FLAGS
@@ -87,8 +94,8 @@ test-gl: $(B)/tests/test_gl $(B)/tests/libgl.dylib ## Android to Darwin GLES ABI
 test-jni: $(B)/tests/test_jni $(B)/tests/libjnitest.dylib $(B)/tests/libjnifail.dylib ## native/Java JNI round trips, references and thread attachment
 	$(B)/tests/test_jni $(B)/tests vm/tests/vmtest.dex
 
-test-vm-host: $(B)/tests/test_vm_host $(B)/samples/host.apk ## Activity lifecycle, EGL surface, resize and touches through the VM host
-	$(B)/tests/test_vm_host $(B)/samples/host.apk
+test-vm-host: $(B)/tests/test_vm_host $(HOST_APKS) ## Activity lifecycle, EGL, views, resize, touches and controllers through the VM host
+	$(B)/tests/test_vm_host $(HOST_APKS)
 
 test-vm-jni-host: $(B)/tests/test_vm_jni_host $(B)/samples/jni.apk $(B)/tests/libjnitest.dylib ## APK Java launcher through JNI and lifecycle on macOS
 	$(B)/tests/test_vm_jni_host $(B)/samples/jni.apk $(B)/tests
@@ -117,6 +124,7 @@ test-vm: $(B)/tests/test_vm ## run Java test code on the henge-vm bytecode inter
 	$(B)/tests/test_vm vm/tests/vmtest.dex 'LVmTest;'
 	$(B)/tests/test_vm vm/tests/kttest.dex 'Lkt/KtTestKt;'
 	$(B)/tests/test_vm vm/tests/vmtest.dex 'LAndroidTest;'
+	$(B)/tests/test_vm vm/tests/vmtest.dex 'LGraphicsTest;'
 	$(B)/tests/test_vm vm/tests/vmtest.dex 'LThreadTest;'
 	$(B)/tests/test_vm vm/tests/vmtest.dex 'LReflectTest;'
 
@@ -137,8 +145,11 @@ test-apk: $(B)/tests/test_apk $(B)/tests/test_apk_index $(B)/samples/sample.apk 
 	$(B)/tests/test_apk_index
 	$(B)/henge-apk info $(B)/samples/sample.apk
 
-test-library: $(B)/tests/test_library $(B)/samples/sample.apk $(B)/tests/labels.apk ## test imports, search, favorites and compatibility reports
-	$(B)/tests/test_library $(B)/samples/sample.apk $(B)/tests/labels.apk
+test-library: $(B)/tests/test_library $(B)/samples/sample.apk $(B)/tests/labels.apk $(B)/samples/ui.apk ## test imports, search, favorites and compatibility reports
+	$(B)/tests/test_library $(B)/samples/sample.apk $(B)/tests/labels.apk $(B)/samples/ui.apk
+
+test-gamepad: $(B)/tests/test_gamepad ## map game controllers to Android buttons and axes
+	$(B)/tests/test_gamepad
 
 test: $(TEST_TARGETS) ## run all macOS tests
 	@echo "ALL TESTS PASSED"

@@ -30,13 +30,15 @@ struct LibraryTests {
         guard zip.terminationStatus == 0 else { throw CocoaError(.fileWriteUnknown) }
     }
 
-    static func manifest(in sample: URL) throws -> Data {
+    static func manifest(in sample: URL) throws -> Data { try entry("AndroidManifest.xml", of: sample) }
+
+    static func entry(_ name: String, of sample: URL) throws -> Data {
         var error = [CChar](repeating: 0, count: 512)
         guard let apk = henge_apk_open(sample.path, &error, error.count) else {
             throw CocoaError(.fileReadCorruptFile)
         }
         defer { henge_apk_close(apk) }
-        let index = henge_apk_find(apk, "AndroidManifest.xml")
+        let index = henge_apk_find(apk, name)
         var bytes: UnsafeMutablePointer<UInt8>?
         var size = 0
         guard index >= 0, henge_apk_extract(apk, index, &bytes, &size, &error, error.count) == 0,
@@ -46,8 +48,8 @@ struct LibraryTests {
     }
 
     static func main() async throws {
-        guard CommandLine.arguments.count == 3 else {
-            fatalError("usage: test_library sample.apk labels.apk")
+        guard CommandLine.arguments.count == 4 else {
+            fatalError("usage: test_library sample.apk labels.apk ui.apk")
         }
         let fm = FileManager.default
         let sample = URL(fileURLWithPath: CommandLine.arguments[1]).standardizedFileURL
@@ -70,6 +72,8 @@ struct LibraryTests {
         let labels = URL(fileURLWithPath: CommandLine.arguments[2]).standardizedFileURL
         try await checkCatalog(sample: sample, labels: labels, root: root)
         checkReports(metadata: metadata, prepared: prepared)
+        try checkJava(ui: URL(fileURLWithPath: CommandLine.arguments[3]), native: metadata, sample: sample, root: root)
+        try checkSavedData(root: root)
         let converted = prepared.directory.appendingPathComponent("libadd.dylib")
         let original = try Data(contentsOf: converted)
         let oldDate = Date(timeIntervalSince1970: 100)

@@ -5,6 +5,7 @@ struct HengeApp: App {
     @StateObject private var runner = M1Runner()
     @StateObject private var library = APKLibrary()
     @StateObject private var converter = ConvertRunner()
+    @StateObject private var gamepads = GamepadInput()
 
     init() {
         // Platform shims for Android's EGL and AAudio, before any library is loaded.
@@ -18,6 +19,8 @@ struct HengeApp: App {
                 .environmentObject(runner)
                 .environmentObject(library)
                 .environmentObject(converter)
+                .environmentObject(gamepads)
+                .onAppear { gamepads.onChange = { [converter] pad, change in converter.gamepad(pad, change) } }
                 // The simulator smoke test opts in with -selfTest YES and reads the summary from stdout.
                 .task {
                     if UserDefaults.standard.bool(forKey: "selfTest"), runner.state == .idle { runner.run() }

@@ -319,6 +319,35 @@ static uint64_t init_from_bytes(Thread *t, Ref self, Ref bytes, int32_t off, int
 NATIVE(string_init_bytes) { if (!a[1]) return npe(t); return init_from_bytes(t, a[0], a[1], 0, (int32_t)obj(t, a[1])->length); }
 NATIVE(string_init_bytes_range) { if (!a[1]) return npe(t); return init_from_bytes(t, a[0], a[1], (int32_t)a[2], (int32_t)a[3]); }
 
+/* The kinds are java.nio.charset.Charset's KIND_ constants. */
+NATIVE(string_init_bytes_charset)
+{
+    enum { UTF_8, ASCII, LATIN_1, UTF_16, UTF_16BE, UTF_16LE };
+    if (!a[1] || !a[2]) return npe(t);
+    Object *b = obj(t, a[1]), *charset = obj(t, a[2]);
+    uint32_t kind = charset->u.words[vm_field_offset(charset->cls, "kind")], n = b->length;
+    const uint8_t *p = b->u.bytes;
+    if (kind == UTF_8) return init_from_bytes(t, a[0], a[1], 0, (int32_t)n);
+
+    uint16_t *chars = malloc((size_t)n * 2 + 2);
+    uint32_t count = 0;
+    if (kind == ASCII || kind == LATIN_1) {
+        for (; count < n; count++) chars[count] = kind == ASCII && p[count] > 0x7f ? 0xfffd : p[count];
+    } else {
+        int little = kind == UTF_16LE;
+        uint32_t i = 0;
+        if (kind == UTF_16 && n >= 2 && ((p[0] == 0xfe && p[1] == 0xff) || (p[0] == 0xff && p[1] == 0xfe))) {
+            little = p[0] == 0xff;
+            i = 2;
+        }
+        for (; i + 1 < n; i += 2) chars[count++] = (uint16_t)(little ? p[i] | p[i + 1] << 8 : p[i] << 8 | p[i + 1]);
+        if (i < n) chars[count++] = 0xfffd; /* half a character */
+    }
+    vm_string_set(t->vm, a[0], chars, count);
+    free(chars);
+    return 0;
+}
+
 void vm_register_string_natives(VM *vm)
 {
     const char *S = "Ljava/lang/String;";
@@ -328,6 +357,7 @@ void vm_register_string_natives(VM *vm)
     R(S, "<init>", "(Ljava/lang/String;)V", string_init_string);
     R(S, "<init>", "([B)V", string_init_bytes);
     R(S, "<init>", "([BII)V", string_init_bytes_range);
+    R(S, "<init>", "([BLjava/nio/charset/Charset;)V", string_init_bytes_charset);
     R(S, "length", "()I", string_length);
     R(S, "charAt", "(I)C", string_char_at);
     R(S, "isEmpty", "()Z", string_is_empty);

@@ -1,10 +1,16 @@
 import Foundation
 
-/// Pixel dimensions and the layer supplied by GameScreen. Headless launches omit the surface.
+/// Pixel dimensions and the display supplied by GameScreen. Headless launches omit the surface.
 struct GuestSurface: @unchecked Sendable {
-    let layer: UnsafeMutableRawPointer
+    let display: GameDisplay
     let width: Int32
     let height: Int32
+
+    var layer: UnsafeMutableRawPointer { Unmanaged.passUnretained(display.surface).toOpaque() }
+}
+
+private func guestDisplay(_ user: UnsafeMutableRawPointer?) -> GameDisplay {
+    Unmanaged<GameDisplay>.fromOpaque(user!).takeUnretainedValue()
 }
 
 /// Everything needed to start the selected Activity, possibly after its window appears.
@@ -36,6 +42,18 @@ enum GuestLaunch: Equatable, @unchecked Sendable {
                 options.layer = surface?.layer
                 options.width = surface?.width ?? 640
                 options.height = surface?.height ?? 480
+                if let display = surface?.display {
+                    options.density = Float(display.scale)
+                    // Never released: threads of a guest that cannot be unloaded may outlive the game screen,
+                    // and a process runs only one guest.
+                    options.user = Unmanaged.passRetained(display).toOpaque()
+                    options.present = { _, plane, pixels, width, height, user in
+                        guestDisplay(user).present(plane: Int(plane), pixels: pixels, width: Int(width), height: Int(height))
+                    }
+                    options.place_surface = { _, x, y, width, height, user in
+                        guestDisplay(user).place(x: x, y: y, width: width, height: height)
+                    }
+                }
                 options.log = { priority, tag, message, _ in henge_log_message(priority, tag, message) }
                 return vm_host_start(&options, &error, error.count)
             }
@@ -84,6 +102,21 @@ enum RunningGuest: Equatable, @unchecked Sendable {
         switch self {
         case .native(let activity): henge_activity_key(activity, code, down ? 1 : 0)
         case .java(let host): vm_host_key(host, code, down ? 1 : 0)
+        }
+    }
+
+    func padButton(_ pad: Int32, code: Int32, down: Bool) {
+        switch self {
+        case .native(let activity): henge_activity_pad_button(activity, pad, code, down ? 1 : 0)
+        case .java(let host): vm_host_pad_button(host, pad, code, down ? 1 : 0)
+        }
+    }
+
+    /// `axes` is indexed by `henge_pad_axis`.
+    func padAxes(_ pad: Int32, _ axes: [Float]) {
+        switch self {
+        case .native(let activity): henge_activity_pad_axes(activity, pad, axes)
+        case .java(let host): vm_host_pad_axes(host, pad, axes)
         }
     }
 

@@ -91,10 +91,10 @@ final class ConvertRunner: ObservableObject {
         }
     }
 
-    func startActivity(layer: UnsafeMutableRawPointer, width: Int, height: Int) {
+    func startActivity(display: GameDisplay, width: Int, height: Int) {
         guard case .awaitingSurface(let launch) = state else { return }
         state = .running
-        let surface = GuestSurface(layer: layer, width: Int32(width), height: Int32(height))
+        let surface = GuestSurface(display: display, width: Int32(width), height: Int32(height))
         Task {
             do {
                 let guest = try await Task.detached(priority: .userInitiated) {
@@ -136,6 +136,14 @@ final class ConvertRunner: ObservableObject {
     func key(_ code: Int32, down: Bool) {
         guard case .active(let guest) = state else { return }
         guest.key(code, down: down)
+    }
+
+    func gamepad(_ pad: Int32, _ change: GamepadState.Change) {
+        guard case .active(let guest) = state else { return }
+        switch change {
+        case let .button(code, down): guest.padButton(pad, code: code, down: down)
+        case let .axes(values): guest.padAxes(pad, values)
+        }
     }
 
     func pressBack() {

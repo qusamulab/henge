@@ -1,3 +1,3 @@
 package javax.microedition.khronos.egl;
 
-public class EGLConfig {}
+public abstract class EGLConfig {}

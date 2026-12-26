@@ -176,6 +176,26 @@ int henge_key_code(unsigned hid_usage);
 /* Delivers a key going down or up; modifier keys also set the meta state of the keys after them. */
 void henge_activity_key(henge_activity *activity, int key_code, int down);
 
+/* ---- game controllers (runtime/android/gamepad.c) ----
+ * The platform keeps the registry of connected controllers up to date, whether a guest runs or not, and
+ * delivers their input to the guest. Android sees controller `pad` as input device pad + 1. */
+#define HENGE_PADS 4
+#define HENGE_PAD_NAME 64
+
+/* Sticks and hat from -1 (left, up) to 1; triggers from 0 to 1. */
+enum henge_pad_axis {
+    HENGE_PAD_LX, HENGE_PAD_LY, HENGE_PAD_RX, HENGE_PAD_RY, HENGE_PAD_LT, HENGE_PAD_RT, HENGE_PAD_HAT_X, HENGE_PAD_HAT_Y,
+    HENGE_PAD_AXES
+};
+
+void henge_pad_connect(int pad, const char *name); /* name NULL: disconnected */
+int henge_pad_name(int pad, char name[HENGE_PAD_NAME]); /* nonzero if connected */
+
+/* A button (KEYCODE_BUTTON_*), and the values of all axes after one of them changed. Those the app leaves
+ * unhandled act as on Android: B is Back, A is the D-pad's center, and the hat and left stick are arrow keys. */
+void henge_activity_pad_button(henge_activity *activity, int pad, int key_code, int down);
+void henge_activity_pad_axes(henge_activity *activity, int pad, const float axes[HENGE_PAD_AXES]);
+
 /* Nonzero once the app called ANativeActivity_finish or left the Back key unhandled. The host should
  * then call henge_activity_stop. */
 int henge_activity_finished(henge_activity *activity);

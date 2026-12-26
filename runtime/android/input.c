@@ -106,15 +106,41 @@ static int shim_input_pre_dispatch(struct AInputQueue *q, struct AInputEvent *ev
     return 0; /* no input method to offer it to first */
 }
 
+static void push_key(struct AInputQueue *q, const struct AInputEvent *from, int key_code, int action)
+{
+    struct AInputEvent key = {.type = AL_INPUT_TYPE_KEY, .source = from->source, .device = from->device, .key_code = key_code,
+                              .action = action, .meta_state = from->meta_state, .down_time_ns = from->down_time_ns,
+                              .event_time_ns = from->event_time_ns};
+    hr_input_queue_push(q, &key);
+}
+
+/* Presses or releases the arrow keys that a controller's hat, or else its left stick, points at. */
+static void push_arrows(struct AInputQueue *q, const struct AInputEvent *e, int handled)
+{
+    static const int keys[2][2] = {{AL_KEYCODE_DPAD_LEFT, AL_KEYCODE_DPAD_RIGHT}, {AL_KEYCODE_DPAD_UP, AL_KEYCODE_DPAD_DOWN}};
+    for (int i = 0; i < 2; i++) {
+        float value = e->axes[HENGE_PAD_HAT_X + i] != 0 ? e->axes[HENGE_PAD_HAT_X + i] : e->axes[HENGE_PAD_LX + i];
+        int now = handled ? 0 : value <= -0.5f ? -1 : value >= 0.5f;
+        signed char *held = &q->arrows[e->device - 1][i];
+        if (now == *held) continue;
+        struct AInputEvent from = *e;
+        from.source = AL_SOURCE_KEYBOARD;
+        if (*held) push_key(q, &from, keys[i][*held > 0], AL_KEY_ACTION_UP);
+        if (now) push_key(q, &from, keys[i][now > 0], AL_KEY_ACTION_DOWN);
+        *held = (signed char)now;
+    }
+}
+
 static void shim_input_finish(struct AInputQueue *q, struct AInputEvent *event, int handled)
 {
+    if (event->source == AL_SOURCE_JOYSTICK) push_arrows(q, event, handled);
     if (event->type == AL_INPUT_TYPE_KEY && !handled) {
-        /* What the framework does with keys the app leaves alone: Escape acts as Back, and Back
-         * (pressed and released) finishes the activity. */
-        if (event->key_code == AL_KEYCODE_ESCAPE) {
-            struct AInputEvent back = *event;
-            back.key_code = AL_KEYCODE_BACK;
-            hr_input_queue_push(q, &back);
+        /* What the framework does with keys the app leaves alone: Escape and B act as Back, A as the
+         * D-pad's center, and Back (pressed and released) finishes the activity. */
+        if (event->key_code == AL_KEYCODE_ESCAPE || event->key_code == AL_KEYCODE_BUTTON_B) {
+            push_key(q, event, AL_KEYCODE_BACK, event->action);
+        } else if (event->key_code == AL_KEYCODE_BUTTON_A) {
+            push_key(q, event, AL_KEYCODE_DPAD_CENTER, event->action);
         } else if (event->key_code == AL_KEYCODE_BACK) {
             if (event->action == AL_KEY_ACTION_UP && q->back_down) hr_activity_finish(q->activity);
             q->back_down = event->action == AL_KEY_ACTION_DOWN;
@@ -125,7 +151,7 @@ static void shim_input_finish(struct AInputQueue *q, struct AInputEvent *event, 
 
 static int shim_event_type(const struct AInputEvent *e) { return e->type; }
 static int shim_event_source(const struct AInputEvent *e) { return e->source; }
-static int shim_event_device(const struct AInputEvent *e) { (void)e; return 0; }
+static int shim_event_device(const struct AInputEvent *e) { return e->device; }
 
 static int shim_motion_action(const struct AInputEvent *e) { return e->action; }
 static int shim_zero(const struct AInputEvent *e) { (void)e; return 0; }
@@ -140,6 +166,13 @@ static int shim_pointer_id(const struct AInputEvent *e, size_t i)
 
 static float shim_motion_x(const struct AInputEvent *e, size_t i) { return i < (size_t)e->npointers ? e->pointers[i].x : 0; }
 static float shim_motion_y(const struct AInputEvent *e, size_t i) { return i < (size_t)e->npointers ? e->pointers[i].y : 0; }
+static float shim_axis(const struct AInputEvent *e, int axis, size_t i)
+{
+    if (i >= (size_t)e->npointers) return 0;
+    if (e->source != AL_SOURCE_JOYSTICK) return axis == 0 ? e->pointers[i].x : axis == 1 ? e->pointers[i].y : axis == 2 /* PRESSURE */;
+    int pad = hr_pad_axis(axis);
+    return pad < 0 ? 0 : e->axes[pad];
+}
 static float shim_one(const struct AInputEvent *e, size_t i) { (void)e; (void)i; return 1.0f; }
 static float shim_zerof(const struct AInputEvent *e, size_t i) { (void)e; (void)i; return 0.0f; }
 static float shim_offset(const struct AInputEvent *e) { (void)e; return 0.0f; }
@@ -175,6 +208,7 @@ const struct hr_shim_entry hr_shim_input[] = {
     E("AMotionEvent_getY", shim_motion_y),
     E("AMotionEvent_getRawX", shim_motion_x),
     E("AMotionEvent_getRawY", shim_motion_y),
+    E("AMotionEvent_getAxisValue", shim_axis),
     E("AMotionEvent_getPressure", shim_one),
     E("AMotionEvent_getSize", shim_zerof),
     E("AMotionEvent_getHistorySize", shim_history_size),
