@@ -28,6 +28,8 @@ Milestones **M1** to **M3** work for the samples: a `native_app_glue` NativeActi
 | bionic shim: pthread objects, errno, fd I/O, liblog, ALooper, AConfiguration | ✅ | — | ✅ |
 | NativeActivity host (`android_main` lifecycle, touch input, keys and Back, `assets/`, stub JNI) | ✅ | — | ✅ |
 | Java Activity on henge-vm (JNI, threads, a `SurfaceView` drawn by a native EGL thread, Back) | ✅ | ✅ | ✅ |
+| Java's EGL API (`EGL10` / `EGL14`), `Canvas` drawing, basic views and layout | ✅ | ✅ | — |
+| Game controllers (NativeActivity and Java) | ✅ | simulated controller | — |
 | OpenGL ES drawing (EGL on EAGL, generated GLES ABI wrappers), AAudio sound | — | — | ✅ |
 | APK → `.so` → Mach-O → signature with your identity → run, inside the app (`Convert & Run`) | — | — | ✅ |
 
@@ -35,9 +37,18 @@ The host app reads an APK, extracts `lib/arm64-v8a/*.so`, converts it to Mach-O,
 
 A NativeActivity APK opens full screen after **Convert & Run**: EGL is implemented on EAGL (the app's window is a `CAEAGLLayer`), GLES calls use generated Android/Darwin ABI wrappers to iOS's OpenGL ES, touches arrive as Android motion events, `AAssetManager` reads the APK's `assets/`, and AAudio plays through an AudioUnit. Tap ✕ to close it or ‹ to send Android's Back key; the ● button records the screen with ReplayKit. Keys from an external keyboard reach the app as Android key events, and an unhandled Escape acts as Back. The screen closes by itself when the app finishes its activity.
 
+Up to four game controllers with the extended layout reach the app as Android gamepads: buttons as key events, sticks, triggers and D-pad as joystick motion events (`AMotionEvent_getAxisValue`, `InputDevice`, `InputManager`). What the app leaves unhandled acts as on Android: B is Back, A is the D-pad's center, and the D-pad and left stick are arrow keys. **Diagnostics** lists the connected controllers and what they send. Rumble, motion sensors and lights are not supported.
+
 <p><img src="docs/images/screenshots/game.png" width="240" alt="Catch, the sample game, running on an iPhone"></p>
 
 `samples/libgame` is a small C game (NativeActivity + OpenGL ES 2 + touch + AAudio + `assets/game.cfg`): drag to move the paddle and catch the squares; it plays itself after 5 idle seconds. `make samples-apk` builds `build/samples/game.apk`. The iOS app supports both NativeActivity and Java launcher routes. `vm/` provides the Dalvik interpreter and JNI bridge; it is not ART or a complete Android framework. `make test-jni` tests native/Java round trips, GC roots and native thread callbacks. `make test-vm-jni-host` launches a Java Activity APK through JNI and Stop on macOS. `build/samples/surface.apk` (`samples/libsurface`) is a Java Activity whose `SurfaceView` is drawn by a native render thread, the way game engines do it; it runs in the simulator and on an iPhone 16.
+
+Two more samples are Java only (`vm/tests/host`). `build/samples/egl.apk` sets up `EGL14` on its own render thread, with a second, shared context that uploads a texture; a finger or a controller moves the triangle. `build/samples/ui.apk` builds a screen from the standard views, a view that paints itself with `Canvas`, and a `SurfaceView` that a thread draws with `lockCanvas`.
+
+<p>
+  <img src="docs/images/screenshots/java-egl.png" width="200" alt="The Java EGL sample in the simulator">
+  <img src="docs/images/screenshots/canvas-ui.png" width="200" alt="The Canvas and views sample in the simulator">
+</p>
 
 **Security notes.** Signing keys are your own, never part of this repository (`.gitignore` covers `*.p12` and `*.mobileprovision`; `app/Local.xcconfig` holds your team ID). The imported `.p12` and its password are stored in the device's Keychain (this device only, after first unlock), so anyone who can unlock the phone and run henge can sign with that identity; remove it from the Signing tab when you no longer need it, and delete the `.p12` you exported. henge signs the native code of whatever APK you run with your developer certificate, and that code runs with the app's full privileges inside the iOS sandbox, so only run APKs you trust. The app's `Documents` folder is visible in the Files app (used to import the `.p12`).
 
@@ -59,11 +70,11 @@ Add `-display YES` to show the game screen, and `-backAfter SECONDS` to press Ba
   <img src="docs/images/screenshots/diagnostics-dark.png" width="170" alt="Diagnostics (dark)">
 </p>
 
-In **Library**, search by app name, package or filename. Sort by import date, name or size. Swipe right on a row or tap the star in its details to mark a favorite, then select **Favorites** to filter the list. Favorites belong to individual imports and survive restarts. Removing an APK leaves saved app data intact.
+In **Library**, search by app name, package or filename. Sort by import date, name or size. Swipe right on a row or tap the star in its details to mark a favorite, then select **Favorites** to filter the list. Favorites belong to individual imports and survive restarts. Removing an APK leaves saved app data intact; **APK Details** shows its size and can delete it.
 
 Importing a batch shows the current file and progress. The app validates the archive and binary manifest, preserves existing files on name collisions, and reports all failures together. App names come from literal labels or default string resources in `resources.arsc` (up to 32 MiB, including local aliases). Unsupported or missing labels fall back to the filename.
 
-Open **APK Details** to review the version, SDK requirements, architectures and launch checks. **Share Compatibility Report** exports text with metadata, missing libraries, and unresolved symbols grouped by library. The report omits local conversion errors, signing information, crash records and execution logs. Static checks cannot guarantee that an app will run. Java and Kotlin launchers use henge-vm and JNI. Execution logs are available separately on the APK that produced them.
+Open **APK Details** to review the version, SDK requirements, architectures and launch checks. **Share Compatibility Report** exports text with metadata, missing libraries, unresolved symbols grouped by library, and the Java classes, methods and fields that neither the APK nor henge has. Missing Java references do not block a launch: the app may never reach them. The report omits local conversion errors, signing information, crash records and execution logs. Static checks cannot guarantee that an app will run. Java and Kotlin launchers use henge-vm and JNI. Execution logs are available separately on the APK that produced them.
 
 In **Diagnostics**, tap **Run Self-Test** to check loading, symbol lookup and native calls with the bundled sample. You can copy or share the log when the test finishes.
 
@@ -73,7 +84,7 @@ Imports cache unsigned conversion by APK hash/converter/platform. Signed outputs
 
 The host persists signal crash records (image/registers and unsupported-function name), then displays/shares them after restart. This cannot capture SIGKILL or out-of-memory termination. Callable missing imports use signed abort stubs; unresolved data still blocks loading.
 
-To inspect Java class-library gaps without executing an APK:
+The app checks Java references in **APK Details**. To do the same from the command line, without executing the APK:
 
 ```sh
 python3 scripts/check-dex.py path/to/app.apk          # exit 1 if references are missing
@@ -81,7 +92,7 @@ python3 scripts/check-dex.py --json path/to/app.apk   # classes, methods and fie
 make test-generated                                # generated libc/GLES/JNI and scanner regressions
 ```
 
-JNI DefineClass is explicitly unsupported. Java threads take turns on one interpreter lock (native code runs in parallel). Java's own EGL API (`EGL10` / `EGL14`), `Canvas` drawing, view layout, game controllers and platform services are not implemented. Free Apple ID signing, automatic process relaunch/key isolation, ANGLE and third-party SDL2 execution are not validated or complete; see the detailed status in [the roadmap](docs/roadmap.md).
+JNI DefineClass is explicitly unsupported. Java threads take turns on one interpreter lock (native code runs in parallel). Views are built in code only: XML layouts, `res/` resources, text input and most widgets are missing. Platform services are not implemented. Free Apple ID signing, automatic process relaunch/key isolation, ANGLE and third-party SDL2 execution are not validated or complete; see the detailed status in [the roadmap](docs/roadmap.md).
 
 ## Building
 
@@ -90,7 +101,7 @@ Requirements: macOS on Apple Silicon, Xcode, Android NDK r27+ (`NDK_ROOT`, defau
 ```sh
 make help      # list targets and variables
 make test      # run converter, runtime, APK and Java / Kotlin VM tests on macOS
-make test-library # APK inspection, imports, search, favorites and compatibility reports
+make test-library # APK inspection, imports, search, favorites, saved data and compatibility reports
 make app       # xcodegen + build the host app for the iOS Simulator (SIM="iPhone 17")
 make app-run   # boot SIM, install, launch; fails unless the app logs "PASS: m1 (0 failures)"
 ```
@@ -117,14 +128,14 @@ DEX rebuild scripts share the same `ANDROID_HOME` default as Make and stop on co
 
 | Path | Contents |
 | --- | --- |
-| `include/henge/` | Public headers: `henge.h` (converter/runtime contract), `vm_host.h` (Java Activity host), `jni.h` (JNI ABI), `elf64.h` (ELF64 definitions) |
+| `include/henge/` | Public headers: `henge.h` (converter/runtime contract), `vm_host.h` (Java Activity host), `dex_check.h` (Java reference check), `jni.h` (JNI ABI), `elf64.h` (ELF64 definitions) |
 | `convert/` | ELF → Mach-O converter library (C, no dependencies): ELF validation, instruction scan, patch island (`island.c`), Mach-O writer, manifest, ad-hoc and CMS signer |
 | `convert/main.c` | `henge-convert` CLI (not part of the library) |
 | `apk/` | APK reader and CLI. `apk.c` and `zip.c` handle archive access, `axml.c` reads manifests, and `resources.c` and `string_pool.c` resolve app names |
-| `runtime/` | Process, thread and syscall support. `linker/` finds libraries and handles images and relocations, `android/` provides NDK services (one file per API: log, looper, input, touches, keys, window, configuration, assets), `shim/` contains bionic adapters (`shim_pthread.c`, `shim_posix.c`, `shim_locale.c`, `shim_printf.c`) and `generated/` holds generated libc and GLES wrappers |
+| `runtime/` | Process, thread and syscall support. `linker/` finds libraries and handles images and relocations, `android/` provides NDK services (one file per API: log, looper, input, touches, keys, gamepad, window, configuration, assets), `shim/` contains bionic adapters (`shim_pthread.c`, `shim_posix.c`, `shim_locale.c`, `shim_printf.c`) and `generated/` holds generated libc and GLES wrappers |
 | `app/` | iOS host app (SwiftUI), generated by XcodeGen from `project.yml` |
 | `app/HengeHost/` | `App/` (entry, tabs), `Features/{Library,Diagnostics,Signing}/`, `Features/Library/Data/` (catalog and storage), `Core/APK/` (metadata, preparation and compatibility), `Core/Launch/` (guest execution), `Platform/` (EGL on EAGL, AAudio on AudioUnit), `Shared/` |
-| `vm/` | Dalvik interpreter. `lifecycle.c` owns the VM, `threads.c` runs threads and the interpreter lock, `monitors.c` implements monitors, `class_load.c` builds classes from DEX data, `class.c` resolves members and dispatches, `descriptors.c` interns signatures and registers methods, `interp.c` / `arith.h` / `opcodes.h` execute bytecode, `jni*.c` form the JNI bridge, `host*.c` run an Activity, and `natives/` implements built-in methods (one file per topic). `core/` and `android/` contain class libraries and their DEX build scripts. `tests/` contains Java and Kotlin test code and its DEX build scripts |
+| `vm/` | Dalvik interpreter. `lifecycle.c` owns the VM, `threads.c` runs threads and the interpreter lock, `monitors.c` implements monitors, `class_load.c` builds classes from DEX data, `class.c` resolves members and dispatches, `descriptors.c` interns signatures and registers methods, `interp.c` / `arith.h` / `opcodes.h` execute bytecode, `jni*.c` form the JNI bridge, `host*.c` run an Activity, `dex_check.c` lists missing references, and `natives/` implements built-in methods (one file per topic). `core/` and `android/` contain class libraries and their DEX build scripts. `tests/` contains Java and Kotlin test code and its DEX build scripts |
 | `samples/` | Test `.so` sources built with the NDK (`lib*/`), sample APK manifests (`apk*/`), `kcatch/` Kotlin sample game for henge-vm |
 | `tests/` | Converter / runtime integration, APK parsing / indexed lookup, VM execution / lifecycle tests |
 | `mk/` | Build configuration, library sources, samples, tests and iOS app targets |

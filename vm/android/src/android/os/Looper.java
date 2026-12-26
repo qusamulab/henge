@@ -80,6 +80,10 @@ public class Looper {
             if (callback != null ? m.callback == callback : !byWhat || (m.callback == null && m.what == what)) queue.remove(i);
         }
     }
+    /** For View.removeCallbacks: every View.post makes its own Handler. */
+    public synchronized void henge_removeCallbacks(Runnable callback) {
+        for (int i = queue.size() - 1; i >= 0; i--) if (callback != null && queue.get(i).callback == callback) queue.remove(i);
+    }
     synchronized boolean has(Handler h, int what) {
         for (int i = 0; i < queue.size(); i++) {
             Message m = queue.get(i);

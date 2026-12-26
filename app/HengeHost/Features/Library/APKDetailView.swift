@@ -18,7 +18,7 @@ struct APKDetailView: View {
             if let report {
                 CompatibilitySection(report: report) { retry += 1 }
             } else if metadata != nil {
-                Section("Compatibility") { ProgressView("Checking native libraries…") }
+                Section("Compatibility") { ProgressView("Checking native libraries and Java code…") }
             }
 
             Section("APK Information") {
@@ -48,6 +48,10 @@ struct APKDetailView: View {
                     Text(crash).font(.caption.monospaced()).textSelection(.enabled)
                     ShareLink(item: crash) { Label("Share Crash", systemImage: "square.and.arrow.up") }
                 }
+            }
+
+            if let metadata {
+                SavedDataSection(package: metadata.package, isRunning: converter.state.isBusy)
             }
 
             Section("File") {
@@ -92,7 +96,8 @@ struct APKDetailView: View {
         }
         guard let metadata else { return }
         let snapshot = await Task.detached(priority: .userInitiated) {
-            APKCompatibilityReport(metadata: metadata, result: Result { try APKPreparation.prepare(url).compatibility })
+            APKCompatibilityReport(metadata: metadata, result: Result { try APKPreparation.prepare(url).compatibility },
+                                   java: JavaCompatibility.check(url, metadata: metadata))
         }.value
         guard !Task.isCancelled else { return }
         report = snapshot

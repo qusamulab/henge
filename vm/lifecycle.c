@@ -158,6 +158,7 @@ void vm_destroy(VM *vm)
     if (vm->main_thread && vm_stop_java_threads(vm->main_thread, STOP_TIMEOUT_MS) != 0) return;
     if (vm_jni_has_libraries(vm)) return;
     vm_jni_destroy(vm);
+    vm_release_peers(vm);
     free_objects(vm);
     free_threads(vm);
     for (size_t i = 0; i < vm->nclasses; i++)

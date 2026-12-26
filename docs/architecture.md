@@ -158,15 +158,21 @@ Subprocess tests exercise a trap inside converted code and a missing-function ab
 | --- | --- |
 | `ANativeActivity` and lifecycle callbacks | `UIViewController` lifecycle |
 | `ANativeWindow` | `UIView` backed by a `CAEAGLLayer` |
-| EGL | Implemented on EAGL (`app/HengeHost/Platform/EGLShim.m`); framebuffer 0 is mapped to the layer's framebuffer |
+| EGL | Implemented on EAGL (`app/HengeHost/Platform/EGLShim.m`); framebuffer 0 is mapped to the layer's framebuffer. Contexts can share. The three configs (RGBA 8888, RGB 888, RGB 565) differ only in the sizes they report; there is no multisampling |
 | GLES 2 and 3.0 | Generated ABI boundary to iOS OpenGL ES (see below) |
 | Vulkan | Not done. MoltenVK |
-| `AInputQueue` / `AInputEvent` | `UITouch`, `UIPress` for external keyboards, a Back button (`touches.c`, `keys.c`, `input.c`). `GCController` not done |
+| `AInputQueue` / `AInputEvent` | `UITouch`, `UIPress` for external keyboards, a Back button (`touches.c`, `keys.c`, `input.c`), `GCController` (`GamepadInput.swift`, `gamepad.c`) |
 | `AAssetManager` | Read `assets/` from the APK |
 | AAudio | AudioUnit (`AudioShim.m`) |
 | OpenSL ES | Not done |
 | `__android_log_print` | `os_log` |
 | `AConfiguration`, display info | `UIScreen`, `UITraitCollection` |
+
+### Game controllers
+
+`GamepadInput` (Swift) gives each `GCController` with an extended gamepad one of four slots, compares its state with the last one and reports changed buttons and axes to the running guest. `runtime/android/gamepad.c` keeps the names of the connected controllers for the process, so a guest started later still finds them. Slot *n* is input device *n* + 1. A NativeActivity receives key events (source gamepad) and joystick motion events in its input queue; a Java Activity receives the same through `dispatchKeyEvent` and `dispatchGenericMotionEvent`, sees the devices in `InputDevice`, and hears of changes through `InputManager`. Events the app leaves unhandled become Back (B), the D-pad's center (A) and arrow keys (D-pad, left stick), in `input.c` and `Activity.java`. A disconnecting controller first releases everything it held.
+
+A NativeActivity without henge-vm cannot ask for the list of devices, because that takes JNI. `make test-gamepad` tests the mapping with controllers created in the process; no physical controller has been tried.
 
 ### GLES boundary
 
@@ -188,7 +194,7 @@ Self-unpacking packers and DRM that generates code in memory are out of scope.
 
 ## 8. Java / Kotlin: henge-vm
 
-The original plan was to port ART and `dex2oat` and AOT-compile dex on the iPhone. What was built instead is `henge-vm` (`vm/`): a Dalvik bytecode interpreter in C with henge's own `java.*` core classes (`vm/core`) and a small `android.*` subset (`vm/android`: `Activity`, `GLSurfaceView`, `GLES20`, `AudioTrack`, `Handler`, ...). It runs Java and Kotlin (kotlinc + R8) tests and a Kotlin sample game (`samples/kcatch`) on macOS. It has no JIT and no AOT, object references are 32-bit handles into a non-moving table, and one global lock serializes all threads (§8.4).
+The original plan was to port ART and `dex2oat` and AOT-compile dex on the iPhone. What was built instead is `henge-vm` (`vm/`): a Dalvik bytecode interpreter in C with henge's own `java.*` core classes (`vm/core`) and a small `android.*` subset (`vm/android`: `Activity`, views, `Canvas`, `GLSurfaceView`, `GLES20`, `AudioTrack`, `Handler`, ...). It runs Java and Kotlin (kotlinc + R8) tests and a Kotlin sample game (`samples/kcatch`) on macOS. It has no JIT and no AOT, object references are 32-bit handles into a non-moving table, and one global lock serializes all threads (§8.4).
 
 ART is dropped: its size, its reliance on SIGSEGV for null and stack checks, and the unverified `dex2oat` questions (V7) are avoided, at the price of interpreter speed and of writing the class library.
 
@@ -198,7 +204,7 @@ In the games henge targets, Java is glue: the `Activity`, lifecycle, input forwa
 
 - **Native code runs converted, at full speed. The APK's own dex runs on henge-vm.** The two meet at JNI.
 - henge does not reimplement each engine's Java side in C. `SDLActivity.java` or `GodotActivity` from the APK run as they are.
-- Scope of `android.*`: what engine glue uses (`Activity`, `SurfaceView` / `GLSurfaceView`, input events, `AssetManager`, `SharedPreferences`, `AudioTrack` / `SoundPool`, `Handler` / `Looper`, `Build`, display metrics). The `View` / layout / resource system for ordinary apps is a non-goal.
+- Scope of `android.*`: what engine glue uses (`Activity`, `SurfaceView` / `GLSurfaceView`, input events, `AssetManager`, `SharedPreferences`, `AudioTrack` / `SoundPool`, `Handler` / `Looper`, `Build`, display metrics), and the views that games build in code (§8.5). XML layouts and resources for ordinary apps are a non-goal.
 
 ### 8.2 The JNI bridge
 
@@ -208,21 +214,33 @@ Android variadic calls use generated static assembly entries that spill argument
 
 The bridge is split by role: `jni.c` holds the `JNIEnv` functions, `jni_refs.c` references, local frames and leased contents, `jni_call.c` native calls and library loading, and `jni_vm.c` the `JavaVM` functions and lifetime.
 
-`make test-jni` covers registration, Java_* lookup, constructors/fields, strings, array leases/regions, GC, A/V/variadic calls, 10 GP plus 10 FP parameters in both directions and a native-thread Java callback. `make test-vm-jni-host` starts a real APK launcher Activity, loads its converted native library, calls JNI and finishes its lifecycle on macOS. `make test-vm-host` runs a pure Java Activity over a fake EGL and checks the exact order of lifecycle, surface, resize and touch callbacks. The iOS host routes Java launchers to this same host, forwards touch/resize and uses the EAGL surface for GLSurfaceView. The iOS build is validated; `samples/apk-surface` runs through it on an iPhone 16. `ANativeWindow_fromSurface` returns the host's window for the first `SurfaceView` in the content view while its surface exists, so a guest can create EGL on its own thread.
+`make test-jni` covers registration, Java_* lookup, constructors/fields, strings, array leases/regions, GC, A/V/variadic calls, 10 GP plus 10 FP parameters in both directions and a native-thread Java callback. `make test-vm-jni-host` starts a real APK launcher Activity, loads its converted native library, calls JNI and finishes its lifecycle on macOS. `make test-vm-host` runs pure Java Activities over a fake EGL and display and checks the exact order of lifecycle, surface, resize and touch callbacks, EGL from Java, controllers, and the pixels of views and canvases. The iOS host routes Java launchers to this same host, forwards touch/resize and provides the EAGL surface. The iOS build is validated; `samples/apk-surface` runs through it on an iPhone 16. `ANativeWindow_fromSurface` returns the host's window for the first `SurfaceView` in the content view while its surface exists, so a guest can create EGL on its own thread.
 
 JNI method and field ids are the VM's `Method` and `Field` pointers; `java.lang.reflect` objects hold the same pointers, which makes the reflection conversions direct. Direct ByteBuffers are either raw memory (`NewDirectByteBuffer`) or an array whose storage never moves.
 
-Remaining limitations: DefineClass raises UnsupportedOperationException, reflection does not enforce access checks or offer annotations, generics and proxies, only the first `SurfaceView` is shown and always at window size, and platform-service glue is not implemented. An SDL2/Godot APK is still needed to drive the next compatibility work.
+Remaining limitations: DefineClass raises UnsupportedOperationException, reflection does not enforce access checks or offer annotations, generics and proxies, only the first `SurfaceView` is shown, and platform-service glue is not implemented. An SDL2/Godot APK is still needed to drive the next compatibility work.
 
 ### 8.3 Class library (open decision)
 
-`vm/core` is written from scratch (about 170 classes). R8-processed Kotlin and engine glue reach into `java.util.concurrent`, reflection, `String.format`, `java.io` / `java.nio`, and more. Either keep growing it, driven by what target APKs reference, or adopt AOSP libcore (complete, but tied to ART internals and to native libraries, and GPLv2 with the Classpath exception). For now the class library remains henge's own implementation. `python3 scripts/check-dex.py app.apk` lists missing class, method and field references across all root `classes*.dex` entries, the APK definitions and both bundled class libraries, without executing guest code. It resolves inherited members, skips VM-ignored Dalvik metadata annotations, supports `--json`, and exits 1 for missing references or 2 for malformed input. Reflection and service behavior still require runtime testing.
+`vm/core` is written from scratch (about 170 classes). R8-processed Kotlin and engine glue reach into `java.util.concurrent`, reflection, `String.format`, `java.io` / `java.nio`, and more. Either keep growing it, driven by what target APKs reference, or adopt AOSP libcore (complete, but tied to ART internals and to native libraries, and GPLv2 with the Classpath exception). For now the class library remains henge's own implementation. The app's compatibility report (`vm/dex_check.c`) and `python3 scripts/check-dex.py app.apk` both list missing class, method and field references across all root `classes*.dex` entries, the APK definitions and both bundled class libraries, without executing guest code. They resolve inherited members and skip VM-ignored Dalvik metadata annotations. The script supports `--json` and exits 1 for missing references or 2 for malformed input. Reflection and service behavior still require runtime testing.
 
 ### 8.4 Threads and monitors
 
 Each `java.lang.Thread` is a pthread. Only the holder of the interpreter lock runs bytecode; it is released during native calls, sleeps, waits and buffer swaps, and handed over at safepoints (backward branches and calls) when another thread is blocked on it. Garbage collection runs at the same safepoints. An object's monitor lives in its header (owner and count); threads entering or waiting on one park on their own condition variable. A class being initialized by one thread makes the others wait.
 
 Destroying the VM asks the threads Java code left running to stop: they unwind with an error that no handler can catch. If one is still in native code after two seconds, the VM is retained instead of freed.
+
+### 8.5 The window: EGL, views and Canvas
+
+The host thread runs one loop: window size, input, `Handler` callbacks, layout, `onDrawFrame`, repainting. `android.view.ViewRoot` owns what is on screen. It lays out the content view, creates, moves and destroys the surface of the first visible `SurfaceView`, and repaints the views when one was invalidated.
+
+Three layers make up the window, bottom first: the GLES surface (`CAEAGLLayer`), what the app draws into its `SurfaceView` with `lockCanvas`, and the views, which are transparent where the `SurfaceView` is. The host shows the upper two as images (`vm_host_opts.present`). While a game fills the window with a `SurfaceView` and has no other content, the top layer is absent.
+
+- **EGL.** `EGL10`, `EGL14` and `EGLExt` call the same platform EGL functions as native code (`natives_egl.c`). `GLSurfaceView` is written in Java on top of `EGL10`, so custom config choosers, context factories and window surface factories work. It has no thread of its own: its renderer runs on the host thread.
+- **Canvas.** `natives_canvas.c` draws with Core Graphics and Core Text into the bitmap's `int[]`, which already has Core Graphics' pixel layout. Everything is drawn by the CPU. Fonts are iOS's own, so text is not measured exactly as on Android. Gradients only clamp; `BitmapShader`, `SweepGradient`, mask filters and path effects are missing.
+- **Views.** `View`, `ViewGroup`, `FrameLayout`, `LinearLayout`, `RelativeLayout`, `ScrollView`, `TextView`, `Button`, `CheckBox`, `ImageView`, `ProgressBar` and `SeekBar`, built in code. There are no XML layouts or `res/` resources, text input, animations, view rotation or scale, focus navigation, dialogs or toasts, and a gesture goes to a single child.
+
+A canvas or font holds native memory that is released when its Java object is collected (`vm_attach_peer`).
 
 ## 9. Constraints and risks
 

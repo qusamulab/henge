@@ -77,7 +77,8 @@ define build-apk
 	mv $@.tmp $@
 endef
 
-samples-apk: $(B)/samples/sample.apk $(B)/samples/native.apk $(B)/samples/game.apk $(B)/samples/surface.apk ## build the sample APKs (needs aapt2 + android.jar)
+samples-apk: $(B)/samples/sample.apk $(B)/samples/native.apk $(B)/samples/game.apk $(B)/samples/surface.apk \
+             $(B)/samples/egl.apk $(B)/samples/ui.apk $(B)/samples/kcatch.apk ## build the sample APKs (needs aapt2 + android.jar)
 
 $(B)/samples/jni.apk: samples/apk-jni/AndroidManifest.xml $(B)/samples/libjnitest.so vm/tests/vmtest.dex
 	$(call build-apk,$(B)/samples/apk-jni,$<,$(B)/samples/libjnitest.so)
@@ -90,11 +91,19 @@ $(B)/samples/surface.apk: samples/apk-surface/AndroidManifest.xml $(B)/samples/l
 	cp vm/tests/vmtest.dex $(B)/samples/apk-surface/classes.dex
 	cd $(B)/samples/apk-surface && zip -q -X -9 $(abspath $@) classes.dex
 
-# Pure Java Activity for test-vm-host (build-apk always packs a library; this one is never loaded).
-$(B)/samples/host.apk: samples/apk-host/AndroidManifest.xml $(B)/samples/libadd.so vm/tests/hosttest.dex
-	$(call build-apk,$(B)/samples/apk-host,$<,$(B)/samples/libadd.so)
-	cp vm/tests/hosttest.dex $(B)/samples/apk-host/classes.dex
-	cd $(B)/samples/apk-host && zip -q -X -9 $(abspath $@) classes.dex
+# Pure Java Activities from vm/tests/host (build-apk always packs a library; this one is never loaded).
+# test-vm-host runs them all; egl.apk and ui.apk are also for the simulator or the device.
+HOST_APKS := $(addprefix $(B)/samples/,host.apk egl.apk ui.apk)
+$(HOST_APKS): $(B)/samples/%.apk: samples/apk-%/AndroidManifest.xml $(B)/samples/libadd.so vm/tests/hosttest.dex
+	$(call build-apk,$(B)/samples/apk-$*,$<,$(B)/samples/libadd.so)
+	cp vm/tests/hosttest.dex $(B)/samples/apk-$*/classes.dex
+	cd $(B)/samples/apk-$* && zip -q -X -9 $(abspath $@) classes.dex
+
+# The Kotlin sample game (samples/kcatch).
+$(B)/samples/kcatch.apk: samples/apk-kcatch/AndroidManifest.xml samples/kcatch/kcatch.dex samples/apk-kcatch/assets/game.cfg $(B)/samples/libadd.so
+	$(call build-apk,$(B)/samples/apk-kcatch,$<,$(B)/samples/libadd.so,samples/apk-kcatch/assets/game.cfg)
+	cp samples/kcatch/kcatch.dex $(B)/samples/apk-kcatch/classes.dex
+	cd $(B)/samples/apk-kcatch && zip -q -X -9 $(abspath $@) classes.dex
 
 # libadd.so + assets/hello.txt, read by test-apk / test-activity.
 $(B)/samples/sample.apk: samples/apk/AndroidManifest.xml samples/apk/hello.txt $(B)/samples/libadd.so

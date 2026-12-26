@@ -1,6 +1,7 @@
 #include <dlfcn.h>
 #include "henge/henge.h"
 #include "henge/apk.h"
+#include "henge/dex_check.h"
 #include "henge/vm_host.h"
 
 /* Platform shims (Objective-C platform sources): EGL on EAGL, AAudio on AudioUnit. Register before loading a library. */

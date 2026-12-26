@@ -3,6 +3,7 @@ import UIKit
 
 struct DiagnosticsView: View {
     @EnvironmentObject private var runner: M1Runner
+    @EnvironmentObject private var gamepads: GamepadInput
     @State private var debuggerAttached = DeviceInfo.debuggerAttached
     @State private var copied = false
 
@@ -31,6 +32,7 @@ struct DiagnosticsView: View {
                         }
                     }
 
+                    controllers
                     environment.id("environment")
                 }
                 .onChange(of: runner.state) { state in
@@ -67,6 +69,17 @@ struct DiagnosticsView: View {
         }
     }
 
+    private var controllers: some View {
+        Section {
+            if gamepads.pads.isEmpty { Text("None connected").foregroundStyle(.secondary) }
+            ForEach(gamepads.pads) { ControllerRow(pad: $0) }
+        } header: {
+            Text("Game Controllers")
+        } footer: {
+            Text("Press a button to check what henge receives.")
+        }
+    }
+
     private var environment: some View {
         Section {
             LabeledContent("OS", value: DeviceInfo.osVersion)
@@ -96,6 +109,22 @@ struct DiagnosticsView: View {
         } footer: {
             Text("For a standalone result, run the test with the debugger detached.")
         }
+    }
+}
+
+private struct ControllerRow: View {
+    @ObservedObject var pad: GamepadInput.Pad
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(pad.name)
+                Text(pad.state.description).font(.footnote.monospaced()).foregroundStyle(.secondary)
+            }
+        } icon: {
+            Image(systemName: "gamecontroller.fill")
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

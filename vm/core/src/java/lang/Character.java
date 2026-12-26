@@ -12,6 +12,7 @@ public final class Character implements Comparable<java.lang.Character> {
     public static boolean isLetter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c > 127; }
     public static boolean isLetterOrDigit(char c) { return isLetter(c) || isDigit(c); }
     public static boolean isWhitespace(char c) { return c == ' ' || (c >= 9 && c <= 13); }
+    public static boolean isSpaceChar(char c) { return c == ' ' || c == 0xa0 || c == 0x3000 || (c >= 0x2000 && c <= 0x200a) || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x1680; }
     public static boolean isUpperCase(char c) { return c >= 'A' && c <= 'Z'; }
     public static boolean isLowerCase(char c) { return c >= 'a' && c <= 'z'; }
     public static char toUpperCase(char c) { return isLowerCase(c) ? (char) (c - 32) : c; }

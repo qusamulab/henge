@@ -2,6 +2,8 @@
 #ifndef HENGE_ANDROID_H
 #define HENGE_ANDROID_H
 
+#include "henge/henge.h"
+
 #include <pthread.h>
 #include <stddef.h>
 
@@ -44,16 +46,26 @@ int hr_looper_add_fd(struct ALooper *l, int fd, int ident, int events, hr_looper
 int hr_looper_remove_fd(struct ALooper *l, int fd);
 void hr_set_nonblock(int fd);
 
-/* An input event (AInputEvent*): a motion event with up to HR_MAX_POINTERS touches, or a key event. */
+/* An input event (AInputEvent*): a motion event with up to HR_MAX_POINTERS touches or a controller's axes,
+ * or a key event. */
 #define HR_MAX_POINTERS 10
 #define AL_INPUT_TYPE_KEY 1
 #define AL_INPUT_TYPE_MOTION 2
 #define AL_KEY_ACTION_DOWN 0
 #define AL_KEY_ACTION_UP 1
 #define AL_KEYCODE_BACK 4
+#define AL_KEYCODE_DPAD_UP 19
+#define AL_KEYCODE_DPAD_DOWN 20
+#define AL_KEYCODE_DPAD_LEFT 21
+#define AL_KEYCODE_DPAD_RIGHT 22
+#define AL_KEYCODE_DPAD_CENTER 23
+#define AL_KEYCODE_BUTTON_A 96
+#define AL_KEYCODE_BUTTON_B 97
 #define AL_KEYCODE_ESCAPE 111
 #define AL_SOURCE_TOUCHSCREEN 0x1002
 #define AL_SOURCE_KEYBOARD 0x101
+#define AL_SOURCE_GAMEPAD 0x501 /* | KEYBOARD, as for a controller's buttons */
+#define AL_SOURCE_JOYSTICK 0x1000010
 
 struct hr_pointer {
     int id;
@@ -63,11 +75,13 @@ struct hr_pointer {
 struct AInputEvent {
     int type;
     int source;
+    int device; /* 0, or a controller's number + 1 */
     int action; /* AMOTION_EVENT_ACTION_* | (pointer index << 8), or AKEY_EVENT_ACTION_* */
     int key_code, meta_state; /* key events */
     int64_t down_time_ns, event_time_ns;
     int npointers;
     struct hr_pointer pointers[HR_MAX_POINTERS];
+    float axes[HENGE_PAD_AXES]; /* AL_SOURCE_JOYSTICK */
 };
 
 /* AMOTION_EVENT_ACTION_*; the pointer actions carry the finger's index in bits 8-15. */
@@ -96,7 +110,12 @@ struct AInputQueue {
     size_t nevents, cap;
     struct hr_native_activity *activity; /* finished by a Back key the app leaves unhandled */
     int back_down;
+    signed char arrows[HENGE_PADS][2]; /* x and y arrow keys held for controllers: -1, 0 or 1 */
 };
+
+/* gamepad.c */
+int hr_pad_generation(void); /* changes whenever a controller comes or goes */
+int hr_pad_axis(int android_axis); /* the enum henge_pad_axis behind an AMOTION_EVENT_AXIS_*, or -1 */
 
 /* keys.c: the META_* state after a key changes. */
 int hr_key_meta(int meta, int key_code, int down);

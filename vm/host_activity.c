@@ -1,7 +1,7 @@
 /* The host thread: runs an APK's launcher Activity on henge-vm. One thread does everything an Android
- * app has several threads for (UI, GL, handlers): it creates the activity, owns the EGL surface and
- * loops { touches and keys, Handler callbacks, onDrawFrame, swap }. */
-#include "host_egl.h"
+ * app has several threads for (UI, GL, handlers): it creates the activity and then loops { window size,
+ * input, Handler callbacks, layout, onDrawFrame, repainting views }. The window itself (layout, the
+ * SurfaceView's surface, EGL) is Java code: android.view.ViewRoot and android.opengl.GLSurfaceView. */
 #include "host_internal.h"
 #include "henge/apk.h"
 #include "henge/jni.h"
@@ -9,10 +9,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #define MAX_DEX 31
 #define FRAME_INTERVAL_US 4000
+#define DISPLAY_INTERVAL_NS 16666667
 #define STOP_TIMEOUT_MS 2000
 
 /* ---- services the VM and the runtime call back into; they have no user pointer ---- */
@@ -34,6 +36,36 @@ static void asset_reader(const char *name, uint8_t **data, size_t *size)
     if (i >= 0) henge_apk_extract(g_apk, (size_t)i, data, size, err, sizeof err);
 }
 
+static void *native_window(void) { return g_host->opts.window ? g_host->opts.window : &g_host->window; }
+
+static void place_surface(int x, int y, int width, int height)
+{
+    vm_host *h = g_host;
+    h->window.width = width;
+    h->window.height = height;
+    if (h->opts.place_surface) h->opts.place_surface(h->opts.layer, x, y, width, height, h->opts.user);
+}
+
+static uint64_t monotonic_ns(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+
+/* Any thread for the surface's plane; the host thread for the window's. */
+static void show(int plane, const uint32_t *argb, int width, int height)
+{
+    vm_host *h = g_host;
+    h->opts.present(h->opts.layer, plane, argb, width, height, h->opts.user);
+    if (plane != VM_HOST_PLANE_SURFACE || !argb) return;
+    /* unlockCanvasAndPost keeps a render loop at the display's rate */
+    static _Atomic uint64_t next_frame;
+    uint64_t now = monotonic_ns(), next = next_frame;
+    if (next > now && next - now <= DISPLAY_INTERVAL_NS) usleep((useconds_t)((next - now) / 1000));
+    else next = now;
+    next_frame = next + DISPLAY_INTERVAL_NS;
+}
+
+static int can_show(void) { return g_host->opts.present != NULL; }
+
+static const struct vm_window window = {native_window, place_surface, show, can_show};
+
 /* ANativeWindow_fromSurface. env and surface come from native code, so this goes through JNI. */
 static struct ANativeWindow *window_from_surface(void *jni, void *surface)
 {
@@ -42,7 +74,7 @@ static struct ANativeWindow *window_from_surface(void *jni, void *surface)
     jfieldID valid = cls ? (*env)->GetFieldID(env, cls, "valid", "Z") : NULL;
     int usable = valid && (*env)->GetBooleanField(env, surface, valid);
     (*env)->DeleteLocalRef(env, cls);
-    return !usable ? NULL : g_host->opts.window ? g_host->opts.window : &g_host->window;
+    return usable ? native_window() : NULL;
 }
 
 /* ---- calling into the VM ---- */
@@ -79,6 +111,8 @@ static Method *find_virtual(Class *cls, const char *name, const char *proto)
     return v ? v : m;
 }
 
+#define MAX_EXTRA_ARGS 9
+
 /* Calls an instance method by name; returns 0 and reports on failure. */
 static int call(vm_host *h, Thread *t, Ref self, const char *name, const char *proto, uint32_t *extra, int nextra)
 {
@@ -90,8 +124,8 @@ static int call(vm_host *h, Thread *t, Ref self, const char *name, const char *p
         host_log(h, VM_LOG_ERROR, "henge-vm", line);
         return 0;
     }
-    uint32_t args[8] = {self};
-    for (int i = 0; i < nextra && i < 7; i++) args[1 + i] = extra[i];
+    uint32_t args[1 + MAX_EXTRA_ARGS] = {self};
+    for (int i = 0; i < nextra && i < MAX_EXTRA_ARGS; i++) args[1 + i] = extra[i];
     vm_invoke(t, m, args);
     if (t->exception) {
         report_exception(h, t, name);
@@ -118,17 +152,19 @@ struct run {
     Thread *t;
     uint8_t *dex_data[MAX_DEX];
     size_t ndex;
-    struct egl egl;
-    int have_gl, width, height, meta_state;
+    int width, height, meta_state, resumed;
     Class *activity_cls;
-    Ref activity, view, motion; /* pinned; view is the SurfaceView, or 0 */
+    Ref activity, motion; /* pinned */
 
     /* Members resolved once: the loop runs every frame (~250/s) and on every touch. */
-    uint32_t off_finished, off_action, off_count, off_ids, off_xs, off_ys;
-    Method *run_pending, *draw_frame, *dispatch_touch;
+    uint32_t off_finished, off_action, off_count, off_ids, off_xs, off_ys, off_event_time, off_down_time;
+    Method *run_pending, *update, *draw_frame, *draw, *dispatch_touch, *uptime;
     int missing_member;
 
     struct hr_touches touches;
+    int64_t touch_down_ms;
+    int pad_generation;
+    char pads[HENGE_PADS][HENGE_PAD_NAME]; /* as the InputDevice class knows them */
 };
 
 /* Every setup step returns 0, or reports why the start failed and returns -1. */
@@ -186,7 +222,45 @@ static int load_apk(struct run *r, struct henge_apk_manifest *manifest)
     return r->ndex ? 0 : fail_start(r, "the APK has no classes.dex");
 }
 
-/* Constructs the launcher Activity and takes it through onCreate, onStart and onResume. */
+/* Tells android.view.InputDevice about controllers that came or went. */
+static void update_pads(struct run *r)
+{
+    int generation = hr_pad_generation();
+    if (generation == r->pad_generation) return;
+    r->pad_generation = generation;
+    Class *device = vm_find_class(r->vm, "Landroid/view/InputDevice;");
+    Method *connect = vm_find_method(device, "henge_connect", "(ILjava/lang/String;)V");
+    if (vm_init_class(r->t, device) != 0) { report_exception(r->h, r->t, "InputDevice"); return; }
+    for (uint32_t pad = 0; pad < HENGE_PADS; pad++) {
+        char name[HENGE_PAD_NAME];
+        int connected = henge_pad_name((int)pad, name);
+        if (strcmp(name, r->pads[pad]) == 0) continue;
+        memcpy(r->pads[pad], name, sizeof name);
+        vm_invoke(r->t, connect, (uint32_t[]){pad, connected ? vm_new_string_utf8(r->t, name) : 0});
+        if (r->t->exception) report_exception(r->h, r->t, "InputDeviceListener");
+    }
+}
+
+static int resize(struct run *r, int width, int height)
+{
+    r->width = width;
+    r->height = height;
+    return call_activity(r, "henge_resize", "(IIF)V", (uint32_t[]){(uint32_t)width, (uint32_t)height, f2u(r->h->opts.density)}, 3);
+}
+
+/* android.content.res.Resources describes the display before the app's first line runs. */
+static int set_display(struct run *r)
+{
+    Class *cls = vm_find_class(r->vm, "Landroid/content/res/Resources;");
+    if (vm_init_class(r->t, cls) != 0)
+        return fail_exception(r, "Resources", "Resources.<clinit> threw");
+    Ref system = (Ref)vm_invoke(r->t, vm_find_method(cls, "getSystem", "()Landroid/content/res/Resources;"), NULL);
+    vm_invoke(r->t, vm_find_method(cls, "henge_setDisplay", "(IIF)V"),
+              (uint32_t[]){system, (uint32_t)r->h->opts.width, (uint32_t)r->h->opts.height, f2u(r->h->opts.density)});
+    return r->t->exception ? fail_exception(r, "Resources", "could not set the display metrics") : 0;
+}
+
+/* Constructs the launcher Activity, takes it through onCreate, onStart and onResume, and shows its window. */
 static int create_activity(struct run *r, const char *name)
 {
     char desc[300];
@@ -200,6 +274,7 @@ static int create_activity(struct run *r, const char *name)
     }
     if (vm_init_class(r->t, cls) != 0)
         return fail_exception(r, "class init", "activity class initialization failed");
+    update_pads(r); /* so that onCreate finds them */
     r->activity = vm_new_object(r->t, cls);
     vm_pin(r->vm, r->activity);
     Method *ctor = vm_find_method(cls, "<init>", "()V");
@@ -214,42 +289,9 @@ static int create_activity(struct run *r, const char *name)
         return fail_start(r, "onCreate threw");
     call_activity(r, "henge_start", "()V", NULL, 0);
     call_activity(r, "henge_resume", "()V", NULL, 0);
-    return 0;
-}
-
-static void surface_changed(struct run *r)
-{
-    uint32_t size[2] = {(uint32_t)r->width, (uint32_t)r->height};
-    call_activity(r, "henge_layout", "(II)V", size, 2);
-    if (r->view) call(r->h, r->t, r->view, "henge_surfaceChanged", "(II)V", size, 2);
-}
-
-/* Finds the SurfaceView in the content view and gives it its surface. A GLSurfaceView gets an EGL
- * context on this thread; the app draws into any other SurfaceView itself (ANativeWindow_fromSurface). */
-static int attach_view(struct run *r)
-{
-    VM *vm = r->vm;
-    r->width = r->h->opts.width;
-    r->height = r->h->opts.height;
-    r->view = (Ref)vm_invoke(r->t, vm_find_method(r->activity_cls, "henge_surfaceView", "()Landroid/view/SurfaceView;"), (uint32_t[]){r->activity});
-    if (r->t->exception)
-        return fail_exception(r, "content view", "the content view threw");
-    if (r->view) {
-        vm_pin(vm, r->view);
-        Object *view = vm_obj(vm, r->view);
-        Class *gl = vm_find_class(vm, "Landroid/opengl/GLSurfaceView;");
-        if (vm_instance_of(view->cls, gl)) {
-            int version = (int)view->u.words[vm_field_offset(gl, "henge_glVersion")];
-            if (egl_setup(&r->egl, r->h->opts.window, version, &r->width, &r->height) != 0)
-                return fail_start(r, "could not create the EGL surface");
-            r->have_gl = 1;
-        }
-        call_activity(r, "henge_layout", "(II)V", (uint32_t[]){(uint32_t)r->width, (uint32_t)r->height}, 2);
-        call(r->h, r->t, r->view, "henge_surfaceCreated", "()V", NULL, 0);
-    } else {
-        host_log(r->h, VM_LOG_WARN, "henge-vm", "the content view has no SurfaceView: nothing to draw");
-    }
-    surface_changed(r);
+    r->resumed = 1;
+    if (!resize(r, r->h->opts.width, r->h->opts.height)) /* lays the views out and creates the surface */
+        return fail_start(r, "the content view threw");
     call_activity(r, "henge_focus", "(Z)V", (uint32_t[]){1}, 1);
     return 0;
 }
@@ -273,14 +315,21 @@ static int prepare_loop(struct run *r)
     r->off_ids = member_offset(r, motion, "ids");
     r->off_xs = member_offset(r, motion, "xs");
     r->off_ys = member_offset(r, motion, "ys");
-    r->run_pending = handler ? vm_find_method(handler, "runPending", "()V") : NULL;
-    Class *view = r->view ? vm_obj(vm, r->view)->cls : NULL;
-    r->draw_frame = r->have_gl ? find_virtual(view, "henge_drawFrame", "()Z") : NULL;
+    r->off_event_time = member_offset(r, motion, "eventTime");
+    r->off_down_time = member_offset(r, motion, "downTime");
+    r->run_pending = vm_find_method(handler, "runPending", "()V");
+    r->update = vm_find_method(r->activity_cls, "henge_update", "()V");
+    r->draw_frame = vm_find_method(r->activity_cls, "henge_drawFrame", "()V");
+    r->draw = vm_find_method(r->activity_cls, "henge_draw", "()V");
     r->dispatch_touch = find_virtual(r->activity_cls, "dispatchTouchEvent", "(Landroid/view/MotionEvent;)Z");
-    if (r->missing_member || !r->run_pending || (r->have_gl && !r->draw_frame) || !r->dispatch_touch)
+    Class *clock = vm_find_class(vm, "Landroid/os/SystemClock;");
+    r->uptime = vm_find_method(clock, "uptimeMillis", "()J");
+    if (r->missing_member || !r->uptime || !r->run_pending || !r->update || !r->draw_frame || !r->draw || !r->dispatch_touch)
         return fail_start(r, "henge's android classes lack a member the host needs");
     if (vm_init_class(r->t, handler) != 0)
         return fail_exception(r, "Handler", "Handler.<clinit> threw");
+    if (vm_init_class(r->t, clock) != 0)
+        return fail_exception(r, "SystemClock", "SystemClock.<clinit> threw");
     return 0;
 }
 
@@ -291,9 +340,15 @@ static void apply_resize(struct run *r)
     int width = atomic_load(&r->h->width), height = atomic_load(&r->h->height);
     if (width <= 0 || height <= 0 || (width == r->width && height == r->height))
         return;
-    r->width = r->h->window.width = width;
-    r->height = r->h->window.height = height;
-    surface_changed(r);
+    resize(r, width, height);
+}
+
+/* SystemClock.uptimeMillis() */
+static int64_t uptime_ms(struct run *r)
+{
+    int64_t ms = (int64_t)vm_invoke(r->t, r->uptime, NULL);
+    r->t->exception = 0;
+    return ms;
 }
 
 static void dispatch_touch(struct run *r, int action)
@@ -302,6 +357,10 @@ static void dispatch_touch(struct run *r, int action)
     Object *e = vm_obj(vm, r->motion);
     e->u.words[r->off_action] = (uint32_t)action;
     e->u.words[r->off_count] = (uint32_t)r->touches.count;
+    int64_t now = uptime_ms(r);
+    if (action == HR_MOTION_DOWN) r->touch_down_ms = now;
+    memcpy(&e->u.words[r->off_event_time], &now, sizeof now);
+    memcpy(&e->u.words[r->off_down_time], &r->touch_down_ms, sizeof now);
     int32_t *ids = (int32_t *)vm_obj(vm, e->u.words[r->off_ids])->u.bytes;
     float *xs = (float *)vm_obj(vm, e->u.words[r->off_xs])->u.bytes;
     float *ys = (float *)vm_obj(vm, e->u.words[r->off_ys])->u.bytes;
@@ -314,17 +373,28 @@ static void dispatch_touch(struct run *r, int action)
     if (r->t->exception) report_exception(r->h, r->t, "dispatchTouchEvent");
 }
 
-static void dispatch_key(struct run *r, int key_code, int down)
+static void dispatch_key(struct run *r, const struct host_event *e)
 {
-    r->meta_state = hr_key_meta(r->meta_state, key_code, down);
-    call_activity(r, "henge_key", "(III)V", (uint32_t[]){!down, (uint32_t)key_code, (uint32_t)r->meta_state}, 3);
+    int is_pad = e->kind == HOST_PAD_BUTTON;
+    if (!is_pad) r->meta_state = hr_key_meta(r->meta_state, e->id, e->phase);
+    uint32_t args[] = {!e->phase, (uint32_t)e->id, is_pad ? 0 : (uint32_t)r->meta_state,
+                       is_pad ? (uint32_t)e->pad + 1 : 0, is_pad ? AL_SOURCE_GAMEPAD : AL_SOURCE_KEYBOARD};
+    call_activity(r, "henge_key", "(IIIII)V", args, 5);
+}
+
+static void dispatch_axes(struct run *r, const struct host_event *e)
+{
+    uint32_t args[1 + HENGE_PAD_AXES] = {(uint32_t)e->pad + 1};
+    for (int i = 0; i < HENGE_PAD_AXES; i++) args[1 + i] = f2u(e->axes[i]);
+    call_activity(r, "henge_joystick", "(IFFFFFFFF)V", args, 1 + HENGE_PAD_AXES);
 }
 
 static void pump_events(struct run *r)
 {
     struct host_event event;
     while (host_next_event(r->h, &event)) {
-        if (event.is_key) { dispatch_key(r, event.id, event.phase); continue; }
+        if (event.kind == HOST_PAD_AXES) { dispatch_axes(r, &event); continue; }
+        if (event.kind != HOST_TOUCH) { dispatch_key(r, &event); continue; }
         int index, action = hr_touches_update(&r->touches, event.phase, event.id, event.x, event.y, &index);
         if (action < 0) continue;
         dispatch_touch(r, action);
@@ -332,23 +402,23 @@ static void pump_events(struct run *r)
     }
 }
 
+/* Runs one step of the loop. Returns 0 if it threw. */
+static int step(struct run *r, Method *m, const char *what)
+{
+    vm_invoke(r->t, m, (uint32_t[]){r->activity});
+    if (r->t->exception) report_exception(r->h, r->t, what);
+    else return 1;
+    return 0;
+}
+
 /* One turn of the loop, with the VM entered. Returns 0 when the activity is done or threw. */
 static int run_frame(struct run *r)
 {
+    update_pads(r);
     apply_resize(r);
     pump_events(r);
-    vm_invoke(r->t, r->run_pending, NULL);
-    if (r->t->exception) { report_exception(r->h, r->t, "Handler"); return 0; }
-    if (r->have_gl) {
-        Ref drawn = (Ref)vm_invoke(r->t, r->draw_frame, (uint32_t[]){r->view});
-        if (r->t->exception) { report_exception(r->h, r->t, "onDrawFrame"); return 0; }
-        if (drawn & 0xff) { /* may wait for the display */
-            unsigned depth = vm_suspend(r->t);
-            egl_swap(&r->egl);
-            vm_resume(r->t, depth);
-        }
-    }
-    return !(vm_obj(r->vm, r->activity)->u.words[r->off_finished] & 0xff);
+    return step(r, r->run_pending, "Handler") && step(r, r->update, "layout") && step(r, r->draw_frame, "onDrawFrame") &&
+           step(r, r->draw, "onDraw") && !(vm_obj(r->vm, r->activity)->u.words[r->off_finished] & 0xff);
 }
 
 static void run_loop(struct run *r)
@@ -368,7 +438,7 @@ static void destroy_activity(struct run *r)
 {
     call_activity(r, "henge_focus", "(Z)V", (uint32_t[]){0}, 1);
     call_activity(r, "henge_pause", "()V", NULL, 0);
-    if (r->view) call(r->h, r->t, r->view, "henge_surfaceDestroyed", "()V", NULL, 0);
+    call_activity(r, "henge_destroySurface", "()V", NULL, 0);
     call_activity(r, "henge_stop", "()V", NULL, 0);
     call_activity(r, "henge_destroy", "()V", NULL, 0);
 }
@@ -377,7 +447,8 @@ static void destroy_activity(struct run *r)
 static void teardown(struct run *r)
 {
     vm_host *h = r->h;
-    egl_teardown(&r->egl);
+    if (r->t && r->t->lock_depth && r->resumed && !h->running) /* the start failed: a surface may exist already */
+        call_activity(r, "henge_destroySurface", "()V", NULL, 0);
     h->running = 0;
     if (r->t) while (r->t->lock_depth) vm_leave(r->t);
     int running = r->vm ? vm_stop_java_threads(r->t, STOP_TIMEOUT_MS) : 0;
@@ -390,6 +461,7 @@ static void teardown(struct run *r)
         h->retained = 1;
         return;
     }
+    vm_window = NULL;
     vm_android_log = NULL;
     vm_asset_reader = NULL;
     hr_window_from_surface = NULL;
@@ -409,8 +481,9 @@ void host_run_activity(vm_host *h)
     vm_android_log = android_log;
     vm_asset_reader = asset_reader;
     hr_window_from_surface = window_from_surface;
-    if (load_apk(&r, &manifest) == 0 && create_activity(&r, manifest.launcher_activity) == 0 &&
-        attach_view(&r) == 0 && prepare_loop(&r) == 0) {
+    vm_window = &window;
+    if (load_apk(&r, &manifest) == 0 && set_display(&r) == 0 && create_activity(&r, manifest.launcher_activity) == 0 &&
+        prepare_loop(&r) == 0) {
         h->running = 1;
         vm_leave(r.t);
         host_start_result(h, 1, NULL);

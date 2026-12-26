@@ -77,18 +77,48 @@ int main(int argc, char **argv)
     for (int i = 0; i < 200 && touches() < 5; i++) usleep(10000);
     CHECK("fingers up (ACTION_UP)", touches() == 5 && last_action() == 1);
 
+    /* a controller: axes, the left stick as arrow keys, and buttons the sample leaves unhandled */
+    float (*axis)(int) = (float (*)(int))henge_dlsym(img, "native_axis");
+    int (*device)(void) = (int (*)(void))henge_dlsym(img, "native_device");
+    int (*pad_keys)(void) = (int (*)(void))henge_dlsym(img, "native_keys");
+    int (*pad_key)(void) = (int (*)(void))henge_dlsym(img, "native_last_key");
+    float axes[HENGE_PAD_AXES] = {[HENGE_PAD_RY] = 0.5f, [HENGE_PAD_RT] = 0.25f, [HENGE_PAD_HAT_Y] = -1};
+    henge_activity_pad_axes(act, 1, axes);
+    for (int i = 0; i < 200 && touches() < 6; i++) usleep(10000);
+    CHECK("controller axes", touches() == 6 && axis(1) == -1 && axis(2) == 0.5f && axis(3) == 0.25f && device() == 2);
+    axes[HENGE_PAD_LX] = -0.75f;
+    axes[HENGE_PAD_HAT_Y] = 0;
+    henge_activity_pad_axes(act, 1, axes);
+    for (int i = 0; i < 200 && pad_keys() < 1; i++) usleep(10000);
+    CHECK("an unhandled left stick is an arrow key", pad_keys() == 1 && pad_key() == 21 && axis(0) == -0.75f);
+    axes[HENGE_PAD_LX] = 0;
+    henge_activity_pad_axes(act, 1, axes);
+    for (int i = 0; i < 200 && pad_keys() < 2; i++) usleep(10000);
+    CHECK("centering it releases the key", pad_keys() == 2 && pad_key() == (21 | 1 << 8));
+    henge_activity_pad_button(act, 0, 99, 1);
+    for (int i = 0; i < 200 && pad_keys() < 3; i++) usleep(10000);
+    CHECK("controller button", pad_keys() == 3 && pad_key() == 99 && device() == 1);
+    henge_activity_pad_button(act, 0, 96, 1);
+    for (int i = 0; i < 200 && pad_keys() < 5; i++) usleep(10000);
+    CHECK("an unhandled A is the D-pad's center", pad_keys() == 5 && pad_key() == 23);
+    henge_pad_connect(2, "Pad");
+    char name[HENGE_PAD_NAME];
+    CHECK("controller names", henge_pad_name(2, name) && name[0] == 'P' && !henge_pad_name(1, name) && !henge_pad_name(9, name));
+    henge_pad_connect(2, NULL);
+    int before_keys = pad_keys();
+
     /* keys: Shift + A, then Back, which the sample leaves unhandled */
     int (*keys)(void) = (int (*)(void))henge_dlsym(img, "native_keys");
     int (*last_key)(void) = (int (*)(void))henge_dlsym(img, "native_last_key");
     henge_activity_key(act, henge_key_code(0xe1), 1);
     henge_activity_key(act, henge_key_code(0x04), 1);
-    for (int i = 0; i < 200 && keys() < 2; i++) usleep(10000);
-    CHECK("key down with Shift held", keys() == 2 && last_key() == (29 | 0x41 << 12));
+    for (int i = 0; i < 200 && keys() < before_keys + 2; i++) usleep(10000);
+    CHECK("key down with Shift held", keys() == before_keys + 2 && last_key() == (29 | 0x41 << 12));
     henge_activity_key(act, henge_key_code(0x04), 0);
     henge_activity_key(act, henge_key_code(0xe1), 0);
     henge_activity_key(act, HENGE_KEY_BACK, 1);
-    for (int i = 0; i < 200 && keys() < 5; i++) usleep(10000);
-    CHECK("modifiers are released", keys() == 5 && last_key() == 4 && !henge_activity_finished(act));
+    for (int i = 0; i < 200 && keys() < before_keys + 5; i++) usleep(10000);
+    CHECK("modifiers are released", keys() == before_keys + 5 && last_key() == 4 && !henge_activity_finished(act));
     henge_activity_key(act, HENGE_KEY_BACK, 0);
     for (int i = 0; i < 200 && !henge_activity_finished(act); i++) usleep(10000);
     CHECK("unhandled Back finishes the activity", henge_activity_finished(act));

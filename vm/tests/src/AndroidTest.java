@@ -74,6 +74,28 @@ public class AndroidTest {
         java.util.HashMap<String, Integer> map = new java.util.HashMap<String, Integer>();
         for (int i = 0; i < 100; i++) map.put("k" + i, i);
         check("HashMap", map.size() == 100 && map.get("k42") == 42 && map.remove("k1") == 1 && !map.containsKey("k1"));
+        java.nio.charset.Charset utf8 = java.nio.charset.StandardCharsets.UTF_8;
+        check("charsets", new String("h\u00e9".getBytes(utf8), utf8).equals("h\u00e9") && java.nio.charset.Charset.forName("utf-8") == utf8
+            && !java.nio.charset.Charset.isSupported("Shift_JIS"));
+        String[] names = {"US-ASCII", "ISO-8859-1", "UTF-16", "UTF-16BE", "UTF-16LE"};
+        String[] hex = {"683f3f", "68e93f", "feff006800e93042", "006800e93042", "6800e9004230"};
+        String[] back = {"h??", "h\u00e9?", "h\u00e9\u3042", "h\u00e9\u3042", "h\u00e9\u3042"};
+        for (int i = 0; i < names.length; i++) {
+            java.nio.charset.Charset c = java.nio.charset.Charset.forName(names[i]);
+            byte[] bytes = "h\u00e9\u3042".getBytes(c);
+            StringBuilder encoded = new StringBuilder();
+            for (byte one : bytes) encoded.append(Character.forDigit((one >> 4) & 15, 16)).append(Character.forDigit(one & 15, 16));
+            check("charset " + names[i], encoded.toString().equals(hex[i]) && new String(bytes, c).equals(back[i]));
+        }
+        check("charset edges", new String(new byte[] {(byte) 0xff, (byte) 0xfe, 0x41, 0}, java.nio.charset.StandardCharsets.UTF_16).equals("A")
+            && new String(new byte[] {(byte) 0xc3, 0x41}, java.nio.charset.StandardCharsets.US_ASCII).equals("\ufffdA")
+            && new String(new byte[] {0, 0x41, 0}, java.nio.charset.StandardCharsets.UTF_16BE).equals("A\ufffd")
+            && "\ud83d\ude00!".getBytes(java.nio.charset.StandardCharsets.ISO_8859_1).length == 2);
+        check("lastIndexOf from an index", "abcabc".lastIndexOf("bc", 3) == 1 && "abcabc".lastIndexOf("bc", 9) == 4 && "abc".lastIndexOf("x", 2) == -1);
+        check("regionMatches", "xAbc".regionMatches(true, 1, "aBC", 0, 3) && !"xAbc".regionMatches(1, "aBC", 0, 3) && !"ab".regionMatches(1, "bc", 0, 2));
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream(0);
+        for (int i = 0; i < 100; i++) bytes.write(i);
+        check("ByteArrayOutputStream of any size", bytes.size() == 100 && bytes.toByteArray()[99] == 99);
         return failures;
     }
 

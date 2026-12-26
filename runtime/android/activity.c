@@ -134,6 +134,30 @@ void henge_activity_key(henge_activity *h, int key_code, int down)
     hr_input_queue_push(h->queue, &ev);
 }
 
+void henge_activity_pad_button(henge_activity *h, int pad, int key_code, int down)
+{
+    if (!h || pad < 0 || pad >= HENGE_PADS || key_code <= 0)
+        return;
+    struct AInputEvent ev = {.type = AL_INPUT_TYPE_KEY, .source = AL_SOURCE_GAMEPAD, .device = pad + 1, .key_code = key_code,
+                             .action = down ? AL_KEY_ACTION_DOWN : AL_KEY_ACTION_UP, .event_time_ns = now_ns()};
+    pthread_mutex_lock(&h->input_lock);
+    if (down) h->key_down_time_ns = ev.event_time_ns;
+    ev.down_time_ns = h->key_down_time_ns;
+    pthread_mutex_unlock(&h->input_lock);
+    hr_input_queue_push(h->queue, &ev);
+}
+
+void henge_activity_pad_axes(henge_activity *h, int pad, const float axes[HENGE_PAD_AXES])
+{
+    if (!h || pad < 0 || pad >= HENGE_PADS)
+        return;
+    struct AInputEvent ev = {.type = AL_INPUT_TYPE_MOTION, .source = AL_SOURCE_JOYSTICK, .device = pad + 1,
+                             .action = HR_MOTION_MOVE, .event_time_ns = now_ns(), .npointers = 1,
+                             .pointers = {{.x = axes[HENGE_PAD_LX], .y = axes[HENGE_PAD_LY]}}};
+    memcpy(ev.axes, axes, sizeof ev.axes);
+    hr_input_queue_push(h->queue, &ev);
+}
+
 void hr_activity_finish(struct hr_native_activity *a)
 {
     ((henge_activity *)a)->finished = 1; /* a is its first member */

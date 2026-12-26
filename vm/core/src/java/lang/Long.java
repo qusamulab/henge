@@ -12,7 +12,8 @@ public final class Long extends Number implements Comparable<java.lang.Long> {
 
     public static java.lang.Long valueOf(long l) { return new java.lang.Long(l); }
 
-    public static long parseLong(String s) {
+    public static long parseLong(String s) { return parseLong(s, 10); }
+    public static long parseLong(String s, int radix) {
         if (s == null) throw new NumberFormatException("null");
         int n = s.length(), i = 0;
         boolean neg = false;
@@ -21,9 +22,9 @@ public final class Long extends Number implements Comparable<java.lang.Long> {
         if (i == n) throw new NumberFormatException(s);
         long r = 0;
         for (; i < n; i++) {
-            int d = Character.digit(s.charAt(i), 10);
+            int d = Character.digit(s.charAt(i), radix);
             if (d < 0) throw new NumberFormatException(s);
-            r = r * 10 - d;
+            r = r * radix - d;
         }
         return neg ? r : -r;
     }
