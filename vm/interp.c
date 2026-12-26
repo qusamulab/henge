@@ -1,7 +1,7 @@
 /* The bytecode interpreter: every Dalvik opcode a normal app compiler emits, except
  * invoke-polymorphic / invoke-custom / method handles. */
 #include "arith.h"
-#include "dex_read.h"
+#include "dex/dex_read.h"
 #include "opcodes.h"
 #include "threads.h"
 

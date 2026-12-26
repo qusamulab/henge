@@ -2,7 +2,7 @@
 #ifndef HENGE_DESCRIPTORS_H
 #define HENGE_DESCRIPTORS_H
 
-#include "vm.h"
+#include "../vm.h"
 
 #include <string.h>
 

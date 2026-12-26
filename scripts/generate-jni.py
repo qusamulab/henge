@@ -5,7 +5,7 @@ import re
 import argparse
 
 root = Path(__file__).resolve().parent.parent
-source = (root / "vm/jni.c").read_text()
+source = (root / "vm/jni/jni.c").read_text()
 implemented = set(re.findall(r"\bj_(\w+)\(", source))
 types = [("Object", "jobject", "L"), ("Boolean", "jboolean", "Z"), ("Byte", "jbyte", "B"),
          ("Char", "jchar", "C"), ("Short", "jshort", "S"), ("Int", "jint", "I"),
@@ -133,7 +133,7 @@ lines += ["};", ""]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--check", action="store_true")
 check = parser.parse_args().check
-for file, content in (("vm/jni_generated.inc", lines), ("vm/jni_varargs.S", assembly)):
+for file, content in (("vm/jni/jni_generated.inc", lines), ("vm/jni/jni_varargs.S", assembly)):
     path, output = root / file, "\n".join(content)
     if check:
         if not path.exists() or path.read_text() != output: parser.exit(1, f"stale {file}; run scripts/generate-jni.py\n")

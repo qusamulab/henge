@@ -1,5 +1,5 @@
 /* The game controllers connected to the device: one registry for the process, filled in by the platform
- * and read by whichever guest runs (vm/host_activity.c shows them as android.view.InputDevice). */
+ * and read by whichever guest runs (vm/host/host_activity.c shows them as android.view.InputDevice). */
 #include "../android.h"
 #include "henge/henge.h"
 

@@ -182,7 +182,7 @@ The default backend is iOS OpenGL ES, with EGL implemented on EAGL. `scripts/gl-
 
 ### JNI
 
-Java activities use the JNI bridge in `vm/jni*.c`, described below. The standalone `runtime/android/native_jni.c` fallback still supplies a minimal probing environment for pure NativeActivity apps that do not start henge-vm. That fallback does not provide Java objects.
+Java activities use the JNI bridge in `vm/jni/`, described below. The standalone `runtime/android/native_jni.c` fallback still supplies a minimal probing environment for pure NativeActivity apps that do not start henge-vm. That fallback does not provide Java objects.
 
 ## 7. Code added at runtime
 
@@ -222,7 +222,7 @@ Remaining limitations: DefineClass raises UnsupportedOperationException, reflect
 
 ### 8.3 Class library (open decision)
 
-`vm/core` is written from scratch (about 170 classes). R8-processed Kotlin and engine glue reach into `java.util.concurrent`, reflection, `String.format`, `java.io` / `java.nio`, and more. Either keep growing it, driven by what target APKs reference, or adopt AOSP libcore (complete, but tied to ART internals and to native libraries, and GPLv2 with the Classpath exception). For now the class library remains henge's own implementation. The app's compatibility report (`vm/dex_check.c`) and `python3 scripts/check-dex.py app.apk` both list missing class, method and field references across all root `classes*.dex` entries, the APK definitions and both bundled class libraries, without executing guest code. They resolve inherited members and skip VM-ignored Dalvik metadata annotations. The script supports `--json` and exits 1 for missing references or 2 for malformed input. Reflection and service behavior still require runtime testing.
+`vm/core` is written from scratch (about 170 classes). R8-processed Kotlin and engine glue reach into `java.util.concurrent`, reflection, `String.format`, `java.io` / `java.nio`, and more. Either keep growing it, driven by what target APKs reference, or adopt AOSP libcore (complete, but tied to ART internals and to native libraries, and GPLv2 with the Classpath exception). For now the class library remains henge's own implementation. The app's compatibility report (`vm/dex/dex_check.c`) and `python3 scripts/check-dex.py app.apk` both list missing class, method and field references across all root `classes*.dex` entries, the APK definitions and both bundled class libraries, without executing guest code. They resolve inherited members and skip VM-ignored Dalvik metadata annotations. The script supports `--json` and exits 1 for missing references or 2 for malformed input. Reflection and service behavior still require runtime testing.
 
 ### 8.4 Threads and monitors
 

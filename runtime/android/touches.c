@@ -1,5 +1,5 @@
 /* The fingers on the screen, and the MotionEvent action each touch turns into. Both activity hosts
- * (activity.c and vm/host_activity.c) deliver their touches through this. */
+ * (activity.c and vm/host/host_activity.c) deliver their touches through this. */
 #include "../android.h"
 #include "henge/henge.h"
 

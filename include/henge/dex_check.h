@@ -1,4 +1,4 @@
-/* Static check of an APK's Java code against henge-vm's class library (vm/dex_check.c). */
+/* Static check of an APK's Java code against henge-vm's class library (vm/dex/dex_check.c). */
 #ifndef HENGE_DEX_CHECK_H
 #define HENGE_DEX_CHECK_H
 

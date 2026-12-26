@@ -2,9 +2,9 @@
 #ifndef HENGE_HOST_INTERNAL_H
 #define HENGE_HOST_INTERNAL_H
 
-#include "vm.h"
+#include "../vm.h"
 #include "henge/vm_host.h"
-#include "../runtime/android.h"
+#include "../../runtime/android.h"
 
 #include <pthread.h>
 #include <stdatomic.h>

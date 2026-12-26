@@ -1,6 +1,6 @@
 /* Type and member resolution, virtual dispatch and class initialization. class_load.c builds the classes. */
-#include "descriptors.h"
-#include "dex_read.h"
+#include "dex/descriptors.h"
+#include "dex/dex_read.h"
 #include "threads.h"
 
 #include <stdio.h>

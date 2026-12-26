@@ -1,7 +1,7 @@
 /* Loading classes: the index of every class_def on the classpath, and building Class structures from
  * DEX data (or from nothing, for array and primitive classes). */
-#include "descriptors.h"
-#include "dex_read.h"
+#include "dex/descriptors.h"
+#include "dex/dex_read.h"
 
 #include <stdio.h>
 #include <stdlib.h>

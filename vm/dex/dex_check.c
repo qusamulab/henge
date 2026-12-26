@@ -2,7 +2,7 @@
  * APKs that have not been run, so unlike the VM's own reader (dex.c) this one checks every access.
  * scripts/check-dex.py is the same check for the command line; tests/test_library.swift compares the two. */
 #define _DARWIN_C_SOURCE
-#include "vm.h"
+#include "../vm.h"
 #include "dex_read.h"
 #include "henge/dex_check.h"
 

@@ -2,7 +2,7 @@
 #ifndef HENGE_NATIVES_H
 #define HENGE_NATIVES_H
 
-#include "../descriptors.h"
+#include "../dex/descriptors.h"
 #include "../vm.h"
 
 #include <string.h>
