@@ -44,6 +44,44 @@ extension LibraryTests {
               "changed files discard stale metadata and remain searchable by filename")
     }
 
+    static func checkJava(ui: URL, native: APKMetadata, sample: URL, root: URL) throws {
+        let metadata = try APKMetadata.read(from: ui)
+        let complete = JavaCompatibility.check(ui, metadata: metadata)
+        check(complete?.missing == [] && complete?.error == nil, "the class library has everything ui.apk uses")
+        check(JavaCompatibility.check(sample, metadata: native) == nil, "a NativeActivity's Java code is not checked")
+
+        // Rename an Android class in the APK's string table, in place.
+        var dex = try entry("classes.dex", of: ui)
+        let name = Data("Landroid/widget/SeekBar;".utf8), unknown = Data("Landroid/widget/SeekBaz;".utf8)
+        guard let range = dex.range(of: name) else { return check(false, "ui.apk uses SeekBar") }
+        dex.replaceSubrange(range, with: unknown)
+        let broken = root.appendingPathComponent("broken.apk")
+        try archive(at: broken, entries: ["AndroidManifest.xml": try manifest(in: ui), "classes.dex": dex], in: root)
+        let java = JavaCompatibility.check(broken, metadata: metadata)
+        check(java?.missing == ["class Landroid/widget/SeekBaz;"], "a missing class is reported: \(java?.missing ?? [])")
+        let report = APKCompatibilityReport(metadata: metadata, result: .success(NativeCompatibility([])), java: java)
+        check(report.canAttemptLaunch && report.summary == "Missing Java references found" && report.text.contains("Landroid/widget/SeekBaz;"),
+              "missing Java references are exported but do not block a launch")
+        dex.removeLast()
+        let truncated = root.appendingPathComponent("truncated.apk")
+        try archive(at: truncated, entries: ["AndroidManifest.xml": try manifest(in: ui), "classes.dex": dex], in: root)
+        check(JavaCompatibility.check(truncated, metadata: metadata)?.error != nil, "a malformed DEX file is an error")
+    }
+
+    static func checkSavedData(root: URL) throws {
+        let data = SavedData(root: root.appendingPathComponent("data", isDirectory: true))
+        check(data.size(of: "dev.a") == 0, "no saved data")
+        try data.delete("dev.a")
+        for (package, bytes) in [("dev.a", 3), ("dev.a/files/deep", 5), ("dev.ab", 7)] {
+            let directory = data.directory(for: package)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try Data(count: bytes).write(to: directory.appendingPathComponent("save"))
+        }
+        check(data.size(of: "dev.a") == 8, "saved data is measured with its subdirectories")
+        try data.delete("dev.a")
+        check(data.size(of: "dev.a") == 0 && data.size(of: "dev.ab") == 7, "only the package's own data is deleted")
+    }
+
     static func checkReports(metadata: APKMetadata, prepared: APKPreparation.Prepared) {
         let report = APKCompatibilityReport(metadata: metadata, result: .success(prepared.compatibility))
         check(report.canAttemptLaunch && report.text.contains("dev.henge.sample") &&

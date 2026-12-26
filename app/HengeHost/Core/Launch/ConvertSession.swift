@@ -25,7 +25,7 @@ struct ConvertSession {
 
         guard let metadata = readMetadata() else { return .finished }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dataDirectory = base.appendingPathComponent("henge/data/\(metadata.package)", isDirectory: true)
+        let dataDirectory = SavedData().directory(for: metadata.package)
         guard let libraries = prepareLibraries(for: metadata, base: base, dataDirectory: dataDirectory,
                                                signer: runtime.signer) else { return .finished }
 

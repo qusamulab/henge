@@ -1,6 +1,7 @@
 /* EGL for Android code, on top of EAGL (OpenGL ES on iOS).
  *
- * One display, one config (RGBA8, 24-bit depth + 8-bit stencil). A window surface is a framebuffer
+ * One display. Every surface is RGBA8 with 24-bit depth and 8-bit stencil; the configs only differ in the
+ * color sizes they report, for apps that look for an exact match. A window surface is a framebuffer
  * whose color renderbuffer is backed by the window's CAEAGLLayer; "framebuffer 0" in Android code is
  * mapped to it (glBindFramebuffer and friends below). All other GLES calls go straight to the
  * OpenGLES framework through the runtime's gl* fallback.
@@ -37,19 +38,27 @@ enum {
     EGL_VENDOR = 0x3053, EGL_VERSION = 0x3054, EGL_EXTENSIONS = 0x3055, EGL_CLIENT_APIS = 0x308D,
     EGL_RENDER_BUFFER = 0x3086, EGL_BACK_BUFFER = 0x3084, EGL_CONTEXT_CLIENT_VERSION = 0x3098,
     EGL_OPENGL_ES_API = 0x30A0, EGL_WINDOW_BIT = 0x4, EGL_PBUFFER_BIT = 0x1, EGL_OPENGL_ES2_BIT = 0x4,
-    EGL_OPENGL_ES3_BIT = 0x40,
+    EGL_OPENGL_ES3_BIT = 0x40, EGL_CONTEXT_CLIENT_TYPE = 0x3097, EGL_DONT_CARE = -1,
 };
 
 #define HE_DISPLAY ((EGLHandle)1)
-#define HE_CONFIG ((EGLHandle)1)
+
+/* A config's handle is its EGL_CONFIG_ID: its index here + 1. The first is the default. */
+static const struct { EGLint red, green, blue, alpha, visual; /* WINDOW_FORMAT_* */ } k_configs[] = {
+    {8, 8, 8, 8, 1}, {8, 8, 8, 0, 2}, {5, 6, 5, 0, 4},
+};
+enum { CONFIG_COUNT = sizeof k_configs / sizeof k_configs[0], DEPTH_BITS = 24, STENCIL_BITS = 8 };
 
 typedef struct {
     CFTypeRef ctx; /* EAGLContext, retained */
     int version;
+    EGLHandle config;
+    unsigned id; /* never reused, unlike the address */
 } HEContext;
 
 typedef struct {
     CFTypeRef layer; /* CAEAGLLayer, retained; NULL for a pbuffer */
+    unsigned context; /* id of the HEContext that the names below belong to */
     GLuint fbo, color, depth;
     int w, h;
     BOOL ready;
@@ -90,35 +99,75 @@ static EGLint he_eglQueryAPI(void) { return EGL_OPENGL_ES_API; }
 static EGLint he_eglGetError(void) { EGLint e = t_error; t_error = EGL_SUCCESS; return e; }
 static EGLBoolean he_eglWait(void) { return ok(); }
 
-static EGLBoolean he_eglGetConfigs(EGLHandle dpy, EGLHandle *configs, EGLint size, EGLint *num)
+static EGLint config_index(EGLHandle config)
 {
-    (void)dpy;
-    if (num) *num = 1;
-    if (configs && size >= 1) configs[0] = HE_CONFIG;
-    return ok();
+    uintptr_t id = (uintptr_t)config;
+    return id >= 1 && id <= CONFIG_COUNT ? (EGLint)id - 1 : -1;
+}
+
+static EGLint config_value(EGLint i, EGLint attr)
+{
+    switch (attr) {
+    case EGL_BUFFER_SIZE: return k_configs[i].red + k_configs[i].green + k_configs[i].blue + k_configs[i].alpha;
+    case EGL_RED_SIZE: return k_configs[i].red;
+    case EGL_GREEN_SIZE: return k_configs[i].green;
+    case EGL_BLUE_SIZE: return k_configs[i].blue;
+    case EGL_ALPHA_SIZE: return k_configs[i].alpha;
+    case EGL_DEPTH_SIZE: return DEPTH_BITS;
+    case EGL_STENCIL_SIZE: return STENCIL_BITS;
+    case EGL_CONFIG_ID: return i + 1;
+    case EGL_NATIVE_VISUAL_ID: return k_configs[i].visual;
+    case EGL_SURFACE_TYPE: return EGL_WINDOW_BIT | EGL_PBUFFER_BIT;
+    case EGL_RENDERABLE_TYPE: case EGL_CONFORMANT: return EGL_OPENGL_ES2_BIT | EGL_OPENGL_ES3_BIT;
+    case EGL_CONFIG_CAVEAT: return EGL_NONE;
+    default: return 0; /* level 0, samples 0, ... */
+    }
+}
+
+/* Whether a config has at least the sizes asked for. Other attributes do not rule it out: multisampling,
+ * for example, is simply not available, and apps rarely have a fallback. */
+static BOOL config_matches(EGLint i, const EGLint *attribs)
+{
+    for (; attribs && *attribs != EGL_NONE; attribs += 2) {
+        if (attribs[1] == EGL_DONT_CARE) continue;
+        switch (attribs[0]) {
+        case EGL_BUFFER_SIZE: case EGL_RED_SIZE: case EGL_GREEN_SIZE: case EGL_BLUE_SIZE: case EGL_ALPHA_SIZE:
+        case EGL_DEPTH_SIZE: case EGL_STENCIL_SIZE:
+            if (config_value(i, attribs[0]) < attribs[1]) return NO;
+            break;
+        case EGL_CONFIG_ID:
+            if (attribs[1] != i + 1) return NO;
+            break;
+        default: break;
+        }
+    }
+    return YES;
 }
 
 static EGLBoolean he_eglChooseConfig(EGLHandle dpy, const EGLint *attribs, EGLHandle *configs, EGLint size, EGLint *num)
 {
-    (void)attribs; /* the one config is as good as it gets */
-    return he_eglGetConfigs(dpy, configs, size, num);
+    (void)dpy;
+    if (!num) return fail(EGL_BAD_PARAMETER);
+    EGLint n = 0;
+    for (EGLint i = 0; i < CONFIG_COUNT; i++) {
+        if (!config_matches(i, attribs) || (configs && n >= size)) continue;
+        if (configs) configs[n] = (EGLHandle)(uintptr_t)(i + 1);
+        n++;
+    }
+    *num = n;
+    return ok();
+}
+
+static EGLBoolean he_eglGetConfigs(EGLHandle dpy, EGLHandle *configs, EGLint size, EGLint *num)
+{
+    return he_eglChooseConfig(dpy, NULL, configs, size, num);
 }
 
 static EGLBoolean he_eglGetConfigAttrib(EGLHandle dpy, EGLHandle config, EGLint attr, EGLint *value)
 {
     (void)dpy;
-    if (config != HE_CONFIG) return fail(EGL_BAD_CONFIG);
-    switch (attr) {
-    case EGL_BUFFER_SIZE: *value = 32; break;
-    case EGL_RED_SIZE: case EGL_GREEN_SIZE: case EGL_BLUE_SIZE: case EGL_ALPHA_SIZE: *value = 8; break;
-    case EGL_DEPTH_SIZE: *value = 24; break;
-    case EGL_STENCIL_SIZE: *value = 8; break;
-    case EGL_CONFIG_ID: *value = 1; break;
-    case EGL_NATIVE_VISUAL_ID: *value = 1; break; /* WINDOW_FORMAT_RGBA_8888 */
-    case EGL_SURFACE_TYPE: *value = EGL_WINDOW_BIT | EGL_PBUFFER_BIT; break;
-    case EGL_RENDERABLE_TYPE: case EGL_CONFORMANT: *value = EGL_OPENGL_ES2_BIT | EGL_OPENGL_ES3_BIT; break;
-    default: *value = 0; break; /* caveat none, level 0, samples 0, ... */
-    }
+    if (config_index(config) < 0) return fail(EGL_BAD_CONFIG);
+    *value = config_value(config_index(config), attr);
     return ok();
 }
 
@@ -138,21 +187,28 @@ static const char *he_eglQueryString(EGLHandle dpy, EGLint name)
 
 static EGLHandle he_eglCreateContext(EGLHandle dpy, EGLHandle config, EGLHandle share, const EGLint *attribs)
 {
-    (void)dpy; (void)config; (void)share;
+    (void)dpy;
+    static _Atomic unsigned next_id = 1;
+    HEContext *with = share;
     int version = 1;
     for (; attribs && *attribs != EGL_NONE; attribs += 2)
         if (attribs[0] == EGL_CONTEXT_CLIENT_VERSION) version = attribs[1];
-    EAGLContext *ctx = version >= 3 ? [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES3] : nil;
-    if (ctx) {
-        version = 3;
+    EAGLContext *ctx = nil;
+    if (with) { /* a sharegroup has one API version */
+        EAGLContext *other = (__bridge EAGLContext *)with->ctx;
+        version = with->version;
+        ctx = [[EAGLContext alloc] initWithAPI:other.API sharegroup:other.sharegroup];
     } else {
-        ctx = [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES2];
-        version = 2;
+        if (version >= 3) ctx = [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES3];
+        version = ctx ? 3 : 2;
+        if (!ctx) ctx = [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES2];
     }
     if (!ctx) { fail(EGL_BAD_ALLOC); return NULL; }
     HEContext *c = calloc(1, sizeof *c);
     c->ctx = CFBridgingRetain(ctx);
     c->version = version;
+    c->config = config;
+    c->id = next_id++;
     ok();
     return c;
 }
@@ -165,6 +221,21 @@ static EGLBoolean he_eglDestroyContext(EGLHandle dpy, EGLHandle context)
     if (t_context == c) { [EAGLContext setCurrentContext:nil]; t_context = NULL; t_surface = NULL; }
     CFRelease(c->ctx);
     free(c);
+    return ok();
+}
+
+static EGLBoolean he_eglQueryContext(EGLHandle dpy, EGLHandle context, EGLint attr, EGLint *value)
+{
+    (void)dpy;
+    HEContext *c = context;
+    if (!c) return fail(EGL_BAD_CONTEXT);
+    switch (attr) {
+    case EGL_CONFIG_ID: *value = (EGLint)(uintptr_t)c->config; break;
+    case EGL_CONTEXT_CLIENT_TYPE: *value = EGL_OPENGL_ES_API; break;
+    case EGL_CONTEXT_CLIENT_VERSION: *value = c->version; break;
+    case EGL_RENDER_BUFFER: *value = EGL_BACK_BUFFER; break;
+    default: return fail(EGL_BAD_ATTRIBUTE);
+    }
     return ok();
 }
 
@@ -200,7 +271,7 @@ static EGLBoolean he_eglDestroySurface(EGLHandle dpy, EGLHandle surface)
     (void)dpy;
     HESurface *s = surface;
     if (!s) return fail(EGL_BAD_SURFACE);
-    if (s->ready && [EAGLContext currentContext]) {
+    if (s->ready && t_context && t_context->id == s->context) {
         glDeleteFramebuffers(1, &s->fbo);
         glDeleteRenderbuffers(1, &s->color);
         glDeleteRenderbuffers(1, &s->depth);
@@ -246,6 +317,7 @@ static EGLBoolean he_eglMakeCurrent(EGLHandle dpy, EGLHandle draw, EGLHandle rea
     (void)dpy; (void)read;
     HEContext *c = context;
     HESurface *s = draw;
+    if (t_context && t_context != c) glFlush(); /* contexts sharing with this one must see its uploads */
     if (!c) {
         [EAGLContext setCurrentContext:nil];
         t_context = NULL;
@@ -256,6 +328,11 @@ static EGLBoolean he_eglMakeCurrent(EGLHandle dpy, EGLHandle draw, EGLHandle rea
     t_context = c;
     t_surface = s;
     if (s) {
+        if (s->context != c->id) { /* framebuffers are not shared between contexts */
+            s->context = c->id;
+            s->fbo = s->color = s->depth = 0;
+            s->ready = NO;
+        }
         if (!s->ready && !surface_allocate(s)) return fail(EGL_BAD_ALLOC);
         glBindFramebuffer(GL_FRAMEBUFFER, s->fbo);
         glViewport(0, 0, s->w, s->h);
@@ -352,6 +429,7 @@ static const struct henge_shim_entry k_egl[] = {
     E("eglGetConfigs", he_eglGetConfigs), E("eglChooseConfig", he_eglChooseConfig),
     E("eglGetConfigAttrib", he_eglGetConfigAttrib), E("eglQueryString", he_eglQueryString),
     E("eglCreateContext", he_eglCreateContext), E("eglDestroyContext", he_eglDestroyContext),
+    E("eglQueryContext", he_eglQueryContext),
     E("eglCreateWindowSurface", he_eglCreateWindowSurface), E("eglCreatePbufferSurface", he_eglCreatePbufferSurface),
     E("eglDestroySurface", he_eglDestroySurface), E("eglMakeCurrent", he_eglMakeCurrent),
     E("eglSwapBuffers", he_eglSwapBuffers), E("eglQuerySurface", he_eglQuerySurface),

@@ -8,6 +8,7 @@ public final class String implements CharSequence, Comparable<java.lang.String> 
     public String(java.lang.String s) {}
     public String(byte[] bytes) {}
     public String(byte[] bytes, int offset, int count) {}
+    public String(byte[] bytes, java.nio.charset.Charset charset) {}
     public String(StringBuilder sb) {}
 
     public native int length();
@@ -23,6 +24,17 @@ public final class String implements CharSequence, Comparable<java.lang.String> 
     public native int lastIndexOf(int ch);
     public native int lastIndexOf(int ch, int from);
     public native int lastIndexOf(java.lang.String s);
+    public int lastIndexOf(java.lang.String s, int from) {
+        for (int i = Math.min(from, length() - s.length()); i >= 0; i--) if (startsWith(s, i)) return i;
+        return -1;
+    }
+    public boolean regionMatches(int start, java.lang.String s, int otherStart, int count) { return regionMatches(false, start, s, otherStart, count); }
+    public boolean regionMatches(boolean ignoreCase, int start, java.lang.String s, int otherStart, int count) {
+        if (start < 0 || otherStart < 0 || start > (long) length() - count || otherStart > (long) s.length() - count) return false;
+        if (count <= 0) return true;
+        java.lang.String a = substring(start, start + count), b = s.substring(otherStart, otherStart + count);
+        return ignoreCase ? a.equalsIgnoreCase(b) : a.equals(b);
+    }
     public native boolean equals(java.lang.Object o);
     public native boolean equalsIgnoreCase(java.lang.String o);
     public native int hashCode();
@@ -48,6 +60,7 @@ public final class String implements CharSequence, Comparable<java.lang.String> 
     public native char[] toCharArray();
     public native void getChars(int srcBegin, int srcEnd, char[] dst, int dstBegin);
     public native byte[] getBytes();
+    public byte[] getBytes(java.nio.charset.Charset charset) { return java.nio.charset.Charset.encode$henge(charset, this); }
     public native java.lang.String toString();
     public boolean matches(java.lang.String regex) { throw new UnsupportedOperationException("regex"); }
 

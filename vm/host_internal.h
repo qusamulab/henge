@@ -11,8 +11,13 @@
 
 #define HOST_EVENT_QUEUE 256
 
-/* A touch (phase: enum henge_touch_phase) or a key (phase: 1 = down, id: key code). */
-struct host_event { int is_key, phase, id; float x, y; };
+struct host_event {
+    enum { HOST_TOUCH, HOST_KEY, HOST_PAD_BUTTON, HOST_PAD_AXES } kind;
+    int phase; /* a touch: enum henge_touch_phase; a key or button: 1 = down */
+    int id;    /* the finger or the key code */
+    int pad;
+    float x, y, axes[HENGE_PAD_AXES];
+};
 
 struct vm_host {
     struct vm_host_opts opts;

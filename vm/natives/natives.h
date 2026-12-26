@@ -29,6 +29,8 @@ void vm_register_number_natives(VM *vm);
 void vm_register_buffer_natives(VM *vm);
 void vm_register_reflect_natives(VM *vm);
 void vm_register_gles_natives(VM *vm);
+void vm_register_egl_natives(VM *vm);
+void vm_register_canvas_natives(VM *vm);
 void vm_register_audio_natives(VM *vm);
 
 uint64_t string_value_of(Thread *t, Ref value); /* String.valueOf(Object), natives_string.c */
